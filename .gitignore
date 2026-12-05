@@ -1,0 +1,3 @@
+# per-user data the app writes next to the exe
+TrunnionData/
+*.tmp

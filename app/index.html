@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trunnion</title>
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a quiet machinist's bench: precise, calm, tool-first.
+   IDEA: an armourer's drafting table: side-view blueprint on the left, the finished part on the bench on the right.
+   PICTURE: the live blueprint canvas and the 3D gun ARE the page.
+   COLOUR and TYPE: graphite bench, bone-white ink, one safety-orange accent; Barlow Condensed labels, Inter body.
+   LAYOUT: top bar, parts rail | blueprint | preview + export rail; stacks under 1000px. */
+:root{color-scheme:light dark;--bg:light-dark(#eceae4,#17191c);--panel:light-dark(#f7f6f2,#1f2226);--line:light-dark(#d4d0c6,#30343a);--ink:light-dark(#1d2024,#e9e6df);--mute:light-dark(#6a6d72,#949891);--acc:#ff6a2b;--acc2:light-dark(#0f7a6c,#43c6b2);--field:light-dark(#fff,#15171a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+h1,h2,h3,.lab{font-family:"Barlow Condensed","Bahnschrift SemiCondensed",Bahnschrift,Inter,sans-serif;letter-spacing:.01em}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;min-height:32px}
+button:hover{border-color:var(--mute)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.go{background:var(--acc);border-color:var(--acc);color:#1a0d05;font-weight:600}
+input,select{background:var(--field);border:1px solid var(--line);border-radius:5px;padding:5px 7px;min-height:32px;width:100%}
+input[type=color]{padding:2px;width:40px}input[type=checkbox]{width:auto;min-height:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-rows:auto 1fr auto;height:100vh}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+header h1{font-size:26px;margin:0 10px 0 0;line-height:1}
+header h1 b{color:var(--acc)}
+#pname{width:150px}
+.sp{flex:1}
+main{display:grid;grid-template-columns:270px minmax(0,1fr) 380px;min-height:0}
+aside{overflow:auto;padding:12px;background:var(--panel);border-right:1px solid var(--line)}
+aside.r{border-right:0;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+h2{font-size:19px;margin:14px 0 6px;font-weight:600}h2:first-child{margin-top:0}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+label.f{display:block;font-size:12px;color:var(--mute)}label.f input,label.f select{margin-top:2px;color:var(--ink)}
+.hint{font-size:12px;color:var(--mute);margin:4px 0}
+footer{padding:6px 12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mute);background:var(--panel);display:flex;gap:16px}
+footer b{color:var(--ink);font-weight:600}
+@media(max-width:1000px){body{overflow:auto}.app{height:auto}main{grid-template-columns:1fr}aside{border:0}#stage{height:70vh}}
+</style>
+<div class="app">
+<header>
+  <h1>TRUN<b>NION</b></h1>
+  <input id="pname" aria-label="Weapon name" value="AK47">
+  <button id="bNew">New</button>
+  <select id="tpl" aria-label="Load template" style="width:auto"><option value="">Templates…</option><option value="ak47">AK-47 (Type 3)</option><option value="blank">Blank receiver</option></select>
+  <button id="bOpen">Open</button><button id="bSave">Save project</button>
+  <button id="bUndo" title="Ctrl+Z">Undo</button><button id="bRedo" title="Ctrl+Y">Redo</button>
+  <span class="sp"></span>
+  <button id="bHelp">How to use</button>
+  <button id="bExport" class="go">Export for Godot</button>
+  <input type="file" id="fOpen" accept=".json" hidden><input type="file" id="fRef" accept="image/*" hidden><input type="file" id="fAtlas" accept="image/png" hidden>
+</header>
+<main>
+<aside>
+  <h2>Parts</h2>
+  <div class="row"><button id="addSide" title="Draw a new part on the blueprint">+ Side part</button><button id="addTube" title="Barrel, gas tube, rod…">+ Tube</button><button id="addSec" title="Part defined by its cross-section">+ Section</button></div>
+  <div id="plist"></div>
+  <div id="props"></div>
+  <h2>Markers</h2>
+  <p class="hint">Where the soldier holds and aims the gun. Drag them on the blueprint.</p>
+  <div id="mlist"></div>
+  <h2>Settings</h2>
+  <div class="grid2">
+    <label class="f">Pixels per metre<select id="ppm"><option>80</option><option>120</option><option selected>160</option><option>200</option><option>240</option></select></label>
+    <label class="f">Snap<select id="snap"><option value="texel">To texels</option><option value="1">1 mm</option><option value="5">5 mm</option><option value="0">Off</option></select></label>
+  </div>
+  <h2>Colours</h2>
+  <div id="clist" class="grid2"></div>
+</aside>
+<style>
+.center{display:grid;grid-template-rows:auto 1fr;min-height:0}
+.tools{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center;background:var(--bg)}
+.tools .grp{display:flex;gap:4px;padding-right:8px;border-right:1px solid var(--line)}
+.tools .grp:last-child{border:0}
+#stage{position:relative;min-height:0;overflow:hidden;background:light-dark(#f4f2ec,#121417)}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.badge{position:absolute;left:10px;top:8px;font:600 15px "Barlow Condensed","Bahnschrift SemiCondensed",sans-serif;color:var(--mute);pointer-events:none}
+#refbar{display:none;gap:6px;align-items:center}
+#refbar.on{display:flex}
+#refbar input[type=range]{width:90px}
+</style>
+<section class="center">
+  <div class="tools">
+    <div class="grp"><button data-view="side" class="on">Side view</button><button data-view="front">Front view</button></div>
+    <div class="grp">
+      <button data-tool="select" class="on" title="V">Select</button>
+      <button data-tool="draw" title="P">Draw part</button>
+      <button data-tool="rect" title="D">Detail ▭</button>
+      <button data-tool="circle" title="C">Detail ○</button>
+    </div>
+    <div class="grp"><button id="bFit" title="F">Fit</button></div>
+    <div class="grp"><button id="bRef">Reference photo…</button>
+      <span id="refbar"><button data-tool="refmove" title="M">Move photo</button><button data-tool="calib" title="K">Set scale</button>
+      <input type="range" id="refOp" min="0" max="1" step="0.05" value="0.5" aria-label="Photo opacity"><button id="refDel" title="Remove photo">✕</button></span>
+    </div>
+  </div>
+  <div id="stage"><canvas id="cv"></canvas><div class="badge" id="vbadge">SIDE VIEW · right side · mm</div></div>
+</section>
+<style>
+#view3d{position:relative;height:300px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#8c98a4}
+#view3d canvas{width:100%!important;height:100%!important;display:block}
+#view3d.px canvas{image-rendering:pixelated}
+.vt{position:absolute;right:6px;top:6px;display:flex;gap:4px}
+.vt button{min-height:28px;padding:3px 8px;font-size:12px;background:rgba(20,22,25,.7);color:#eee;border-color:#555}
+.vt button.on{background:#eee;color:#111}
+#atlasBox{border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--field)}
+#atlas{width:100%;image-rendering:pixelated;display:block;background:repeating-conic-gradient(#8884 0 25%,#0000 0 50%) 0 0/12px 12px}
+.stat{display:flex;gap:14px;font-size:12.5px;color:var(--mute)}.stat b{color:var(--ink)}
+.check{list-style:none;padding:0;margin:6px 0;font-size:13px}
+.check li{padding:2px 0}.check li::before{content:"✓ ";color:var(--acc2);font-weight:700}.check li.bad::before{content:"✕ ";color:var(--acc)}
+</style>
+<aside class="r">
+  <div>
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">On the bench</h2><span class="hint">drag to orbit · wheel zoom</span></div>
+    <div id="view3d"><div class="vt"><button id="vPix" title="Show it like the game's pixel camera">Pixel</button><button id="vMk" class="on">Markers</button></div></div>
+  </div>
+  <div class="stat"><span>Length <b id="sLen">–</b></span><span>Triangles <b id="sTri">–</b></span><span>Texture <b id="sTex">–</b></span></div>
+  <div id="atlasBox">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">Texture</h2><span class="hint" id="atlasNote">generated</span></div>
+    <canvas id="atlas"></canvas>
+    <div class="row" style="margin-top:8px"><button id="bAtlasDl">Download to paint</button><button id="bAtlasUp">Use painted PNG</button><button id="bAtlasClr" hidden>Back to generated</button></div>
+    <p class="hint">Paint it in Aseprite and load it back. Changing the shape regenerates the layout.</p>
+  </div>
+  <div>
+    <h2>Ready for Godot?</h2>
+    <ul class="check" id="checks"></ul>
+    <button class="go" id="bExport2" style="width:100%">Export for Godot (.zip)</button>
+    <p class="hint" id="exportHint">Unzip into <b>3d-test/tactics/models/</b>. The zip has the .glb, the texture, this project and a readme.</p>
+  </div>
+</aside>
+</main>
+<footer><span id="tip"><b>Select:</b> drag points, parts and markers · double-click an edge to add a point · Del removes a point · hold Shift to drag without snapping · right-drag or wheel to pan and zoom</span><span class="sp"></span><span id="coord"></span></footer>
+</div>
+<style>
+.modal{position:fixed;inset:0;background:#0008;display:none;align-items:center;justify-content:center;z-index:9;padding:16px}
+.modal.on{display:flex}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px;max-width:640px;width:100%;max-height:86vh;overflow:auto}
+.card h3{font-size:24px;margin:0 0 8px}
+.card ol{padding-left:20px}.card li{margin:4px 0}
+#toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:10}
+#toast.on{opacity:1}
+</style>
+<div class="modal" id="ask"><div class="card" style="max-width:380px"><h3 id="askT">Question</h3><p class="hint" id="askH"></p><input id="askI"><div class="row" style="margin-top:12px;justify-content:flex-end"><button id="askNo">Cancel</button><button class="go" id="askOk">OK</button></div></div></div>
+<div class="modal" id="help"><div class="card">
+<h3>How to make a gun</h3>
+<ol>
+<li><b>Get a side photo</b> of the real gun. <i>Reference photo…</i> loads it behind the grid. Use <i>Set scale</i>: click the butt, click the muzzle, and type the real overall length (AK-47: 880 mm).</li>
+<li><b>Trace each part</b> with <i>Draw part</i>: click around its outline, then click the first point (or press Enter). Stock, receiver, grip, magazine… one part each. Set its material and thickness on the left.</li>
+<li><b>Round things</b> (barrel, gas tube, cleaning rod): <i>+ Tube</i>, then set the diameter and the start and end in mm.</li>
+<li><b>Shaped tops</b> (dust cover, handguards): <i>+ Section</i>, then switch to <i>Front view</i> and drag the cross-section's corners. Front view also lets you drag any side part's thickness.</li>
+<li><b>Details</b> like ejection ports, pins and recesses: <i>Detail ▭ / ○</i>, drag on the blueprint, then pick the effect (inset, hole, dark, light or a different material).</li>
+<li><b>Markers</b>: drag <i>Grip</i> to the middle of the pistol grip, <i>Support</i> to where the left hand holds, <i>Shoulder</i> to the middle of the butt plate, <i>SightRear</i> to the rear sight notch and <i>Muzzle</i> to the barrel end.</li>
+<li><b>Export for Godot</b> into <code>3d-test/tactics/models/</code> (the browser version gives you a zip to unzip there). To arm the soldiers with it, set <code>soldier.weapon_scene = preload("res://tactics/models/NAME.glb")</code> in <code>unit_model.gd</code>.</li>
+</ol>
+<p class="hint">Coordinates are millimetres: x runs from the butt toward the muzzle, y is up from the bore line. Your work is saved automatically; use <i>Save project</i> to keep a copy you can open later.</p>
+<div class="row" style="justify-content:flex-end"><button class="go" id="helpOk">Got it</button></div>
+</div></div>
+<div id="toast"></div>
+<!--IMPORTMAP--><script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script><!--/IMPORTMAP-->
+<script type="module">
+import * as THREE from "three";
+import {OrbitControls} from "three/addons/controls/OrbitControls.js";
+import {GLTFExporter} from "three/addons/exporters/GLTFExporter.js";
+{
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// ------------------------------------------------------------ materials
+const MATS = {
+  steel:{label:"Blued steel",hex:"#353943",kind:"steel"}, steel_worn:{label:"Worn steel",hex:"#4a4e57",kind:"steel",spread:1.1},
+  steel_bright:{label:"Bright steel",hex:"#8a8f98",kind:"steel"}, parkerized:{label:"Parkerized",hex:"#3d4038",kind:"steel"},
+  aluminium:{label:"Aluminium",hex:"#9aa0a6",kind:"steel"}, brass:{label:"Brass",hex:"#b08a3e",kind:"steel"},
+  wood:{label:"Red laminate",hex:"#7e3f1f",kind:"wood"}, wood_dark:{label:"Walnut",hex:"#5a3219",kind:"wood"},
+  wood_light:{label:"Birch",hex:"#a8743e",kind:"wood"}, bakelite:{label:"Bakelite",hex:"#6e2f1c",kind:"poly"},
+  polymer:{label:"Black polymer",hex:"#2a2b2d",kind:"poly"}, polymer_tan:{label:"FDE polymer",hex:"#9c8463",kind:"poly"},
+  polymer_od:{label:"OD polymer",hex:"#4f5536",kind:"poly"}, rubber:{label:"Rubber",hex:"#1c1c1c",kind:"poly"},
+  void:{label:"Hole",hex:"#0b0b0e",kind:"flat",spread:0.6}
+};
+const MARKERS = [["Grip","Right-hand palm on the pistol grip",1],["Support","Left hand on the handguard",1],["Shoulder","Middle of the butt plate",1],
+  ["SightRear","Rear sight notch (the eye lines up with it)",1],["Muzzle","End of the barrel: tracers start here",1],["SightFront","Front sight post",0],["EjectionPort","Where casings fly out",0],["MagWell","Magazine opening",0]];
+const EFFECTS = {inset:"Milled recess",hole:"Hole / opening",dark:"Darker",light:"Lighter",shine:"Bright spot",paint:"Other material"};
+
+function rampOf(hex, spread = 1){
+  const c = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255);
+  return [[.52,-1],[.75,-.5],[1,0],[1.22,.5],[1.45,1]].map(([v,h]) => {
+    const k = 1 + (v-1)*spread, w = [.025,.012,-.02];
+    return c.map((x,i) => Math.max(0,Math.min(255,Math.round((x*k + w[i]*h*spread)*255))));
+  });
+}
+const ramps = {};
+function buildRamps(){ for (const [k,m] of Object.entries(MATS)) ramps[k] = rampOf(P.colors?.[k] || m.hex, m.spread || 1); }
+
+// ------------------------------------------------------------ noise
+function h3(x,y,z,s){ let h=(Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(z,2147483647)+Math.imul(s,144269504))>>>0; h=Math.imul(h^(h>>>13),1274126177)>>>0; return ((h^(h>>>16))&0xffff)/65535; }
+function vnoise(x,y,z,s){
+  const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z); let fx=x-ix,fy=y-iy,fz=z-iz;
+  fx=fx*fx*(3-2*fx); fy=fy*fy*(3-2*fy); fz=fz*fz*(3-2*fz); let o=0;
+  for (let a=0;a<2;a++) for (let b=0;b<2;b++) for (let c=0;c<2;c++)
+    o += (a?fx:1-fx)*(b?fy:1-fy)*(c?fz:1-fz)*h3(ix+a,iy+b,iz+c,s);
+  return o;
+}
+const cellHash = (p,s,cell) => h3(Math.floor(p[0]/cell),Math.floor(p[1]/cell),Math.floor(p[2]/cell),s);
+const seedOf = s => [...s].reduce((a,c) => a + c.charCodeAt(0), 0) % 97;
+
+function pattern(kind, p, part){            // p in metres, returns base shade 0..4
+  let s = 2;
+  if (kind === "wood"){
+    const ax = {x:0,y:1,z:2}[part.grain || "x"], sd = seedOf(part.name);
+    const sc = [.011,.011,.011]; sc[ax] = .22;
+    const g = vnoise(p[0]/sc[0],p[1]/sc[1],p[2]/sc[2],sd);
+    s += (g>.64) - (g<.34);
+    const sc2 = [.0035,.0035,.0035]; sc2[ax] = .35;
+    s -= vnoise(p[0]/sc2[0],p[1]/sc2[1],p[2]/sc2[2],sd+7) > .78;
+  } else if (kind === "steel"){
+    s += cellHash(p,5,.00625) > .985;
+    s -= vnoise(p[0]/.025,p[1]/.025,p[2]/.025,11) > .86;
+  } else if (kind === "poly"){
+    s -= cellHash(p,7,.00625) < .1;
+  }
+  return s;
+}
+
+// ------------------------------------------------------------ project
+const DEF_MARKERS = {Grip:[316,-78,0],Support:[628,-22,0],Shoulder:[0,-112,0],SightRear:[550,38,0],Muzzle:[880,0,0],SightFront:[849,40,0],EjectionPort:[434,8,15],MagWell:[465,-38,0]};
+let uid = 1; const nid = () => "p" + (Date.now().toString(36)) + (uid++);
+const side = (name,mat,pts,z0,z1,extra={}) => ({id:nid(),name,kind:"side",mat,pts,z0,z1,...extra});
+const sec = (name,mat,pts,x0,x1,extra={}) => ({id:nid(),name,kind:"section",mat,pts,x0,x1,...extra});
+const oct = (r,cy=0,n=8,ry=r,cz=0) => Array.from({length:n},(_,i) => { const a = (Math.PI*2*i/n) + Math.PI/n; return [+(cz+r*Math.cos(a)).toFixed(2), +(cy+ry*Math.sin(a)).toFixed(2)]; });
+
+function akTemplate(){
+  return {name:"AK47", ppm:160, snap:"texel", colors:{}, markers:structuredClone(DEF_MARKERS), parts:[
+    side("Stock","wood",[[248,8],[248,-34],[212,-50],[165,-76],[90,-122],[6,-176],[6,-54],[165,-17]],-18,18),
+    side("Butt plate","steel",[[0,-50],[6,-50],[6,-178],[0,-178]],-19,19),
+    side("Stock tang","steel",[[235,8],[252,8],[252,-6],[235,-2]],-10,10),
+    side("Receiver","steel",[[246,-30],[246,14],[505,14],[505,-38],[282,-38]],-15,15),
+    sec("Dust cover","steel",[[-15,14],[15,14],[15,27],[9,35],[-9,35],[-15,27]],250,497),
+    side("Rear sight block","steel",[[497,-12],[566,-12],[566,10],[548,31],[497,31]],-13,13),
+    side("Rear sight leaf","steel_worn",[[505,31],[556,31],[556,37.5],[505,40]],-11,11),
+    side("Pistol grip","wood",[[306,-36],[346,-36],[338,-62],[322,-100],[308,-140],[270,-142],[280,-100],[296,-60]],-14,14,{grain:"y"}),
+    side("Grip cap","steel",[[268,-137],[310,-135],[308,-147],[267,-149]],-13,13),
+    side("Trigger guard","steel",[[338,-38],[338,-68],[420,-68],[424,-38],[417,-38],[414,-62],[344,-62],[344,-38]],-5,5),
+    side("Trigger","steel_worn",[[368,-38],[375,-38],[374,-50],[369,-58],[365,-56],[369,-48]],-3,3),
+    side("Mag release","steel",[[424,-38],[430,-38],[433,-60],[426,-60]],-7,7),
+    side("Selector","steel_worn",[[268,-12],[292,-14],[432,0],[442,-9],[450,-6],[441,9],[288,6],[268,1]],15,18),
+    side("Charging handle","steel_bright",[[452,4],[468,4],[470,13],[452,13]],15,33),
+    side("Magazine","steel",[[501,-32],[500.9,-55],[501.8,-76.7],[503.8,-98.1],[507,-119.2],[511.4,-139.9],[517.2,-160.1],[524.3,-179.7],[532.9,-198.6],[542.9,-216.5],[554.4,-233.3],[501.6,-269.6],[486.8,-248.2],[474,-225.7],[463.2,-202.4],[454.2,-178.5],[447,-154.1],[441.4,-129.5],[437.4,-104.8],[434.7,-80],[433.3,-55.4],[433,-32]],-13.5,13.5),
+    side("Mag floorplate","steel_worn",[[554.6,-228.3],[496.9,-268],[502.6,-276.2],[560.3,-236.6]],-15.5,15.5),
+    side("Mag front lug","steel",[[500,-40],[509,-40],[509,-30],[500,-30]],-8,8),
+    sec("Lower handguard","wood",[[-20,10],[20,10],[24,-6],[18,-36],[-18,-36],[-24,-6]],512,714),
+    sec("Handguard retainer","steel",[[-23,12],[23,12],[27,-6],[20,-39],[-20,-39],[-27,-6]],712,728),
+    sec("Upper handguard","wood",[[-14,12],[14,12],[15,22],[10,37],[-10,37],[-15,22]],566,714),
+    sec("Barrel","steel",oct(9.5),500,868,{tube:{d:19,cy:0,n:8}}),
+    sec("Muzzle nut","steel_worn",oct(10.5),862,880,{tube:{d:21,cy:0,n:8}}),
+    sec("Gas tube","steel",oct(8.5,24),560,740,{tube:{d:17,cy:24,n:8}}),
+    sec("Cleaning rod","steel_worn",[[-3,-21],[3,-21],[3,-15],[-3,-15]],700,858),
+    side("Gas block","steel",[[736,-12],[762,-12],[762,6],[781,25],[781,33],[736,33]],-11,11),
+    side("Gas block lug","steel",[[742,-22],[760,-22],[760,-12],[742,-12]],-6,6),
+    side("Front sight base","steel",[[834,-13],[862,-13],[862,20],[856,32],[842,32],[834,18]],-10,10),
+    side("Front sight lug","steel",[[836,-24],[860,-24],[860,-13],[836,-13]],-6,6),
+    side("Front ear L","steel",[[840,26],[858,26],[858,42],[854,49],[844,49],[840,42]],-11,-7.5),
+    side("Front ear R","steel",[[840,26],[858,26],[858,42],[854,49],[844,49],[840,42]],7.5,11),
+    side("Front post","steel_worn",[[847,30],[851,30],[851,40],[847,40]],-1.6,1.6)
+  ], decals:[
+    {id:nid(),shape:"rect",x0:428,y0:-30,x1:494,y1:-14,effect:"inset",side:"both",part:null},
+    {id:nid(),shape:"rect",x0:398,y0:0,x1:470,y1:14,effect:"hole",side:"right",part:null},
+    {id:nid(),shape:"rect",x0:404,y0:3,x1:466,y1:12,effect:"paint",mat:"steel_bright",side:"right",part:null},
+    {id:nid(),shape:"circle",x0:358.8,y0:-30.2,x1:365.2,y1:-23.8,effect:"shine",side:"both",part:null},
+    {id:nid(),shape:"circle",x0:384.8,y0:-30.2,x1:391.2,y1:-23.8,effect:"shine",side:"both",part:null},
+    {id:nid(),shape:"circle",x0:746,y0:20,x1:754,y1:28,effect:"dark",side:"both",part:null},
+    {id:nid(),shape:"rect",x0:90,y0:-118,x1:112,y1:-106,effect:"light",side:"left",part:null}
+  ]};
+}
+function blankTemplate(){
+  return {name:"NewGun", ppm:160, snap:"texel", colors:{}, markers:structuredClone(DEF_MARKERS), parts:[
+    side("Receiver","steel",[[250,-30],[250,15],[500,15],[500,-35],[280,-35]],-14,14),
+    sec("Barrel","steel",oct(9,0),500,880,{tube:{d:18,cy:0,n:8}})], decals:[]};
+}
+
+let P = null;            // the project
+let sel = {part:null, pt:-1, decal:null, marker:null};
+let view = {mode:"side", s:1, x:0, y:0};
+let tool = "select";
+let atlasOverride = null;  // painted Image
+const hist = [], redo = [];
+
+function commit(){ hist.push(JSON.stringify(P)); if (hist.length > 120) hist.shift(); redo.length = 0; }
+function changed(geom = true){ save(); if (geom) scheduleBuild(); renderLists(); draw(); }
+function undo(){ if (!hist.length) return; redo.push(JSON.stringify(P)); P = JSON.parse(hist.pop()); afterLoad(false); }
+function redoF(){ if (!redo.length) return; hist.push(JSON.stringify(P)); P = JSON.parse(redo.pop()); afterLoad(false); }
+function save(){ const j = JSON.stringify(P); try { localStorage.setItem("trunnion.project", j); } catch {}
+  if (desk){ clearTimeout(save.t); save.t = setTimeout(() => fetch("/api/store?key=autosave", {method:"POST", body:j}).catch(() => {}), 400); } }
+function load(p, fit = true){ P = p; P.colors ||= {}; P.decals ||= []; P.markers = Object.assign(structuredClone(DEF_MARKERS), P.markers || {}); sel = {part:null,pt:-1,decal:null,marker:null}; firstFrame = true; afterLoad(fit); }
+function afterLoad(fit){ buildRamps(); $("#pname").value = P.name; $("#ppm").value = String(P.ppm); $("#snap").value = P.snap || "texel"; refImg = null; if (P.ref?.src){ const im = new Image(); im.onload = () => { refImg = im; draw(); }; im.src = P.ref.src; } $("#refbar").classList.toggle("on", !!P.ref); if (fit) fitView(); changed(); }
+const part = id => P.parts.find(p => p.id === id);
+const texel = () => 1000 / P.ppm;
+function snapv(v){ const m = P.snap === "texel" ? texel() : +P.snap; return m ? Math.round(v / m) * m : Math.round(v * 10) / 10; }
+
+// ------------------------------------------------------------ geometry -> faces -> atlas -> mesh
+const V = {add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]], sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], mul:(a,k)=>[a[0]*k,a[1]*k,a[2]*k],
+  dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], cross:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
+  len:a=>Math.hypot(a[0],a[1],a[2]), norm:a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];}};
+function newell(vs){ const n=[0,0,0]; for (let i=0;i<vs.length;i++){ const a=vs[i], b=vs[(i+1)%vs.length];
+  n[0]+=(a[1]-b[1])*(a[2]+b[2]); n[1]+=(a[2]-b[2])*(a[0]+b[0]); n[2]+=(a[0]-b[0])*(a[1]+b[1]); } return V.norm(n); }
+function outsideAxes(n){ const r = Math.abs(n[1]) > .999 ? [1,0,0] : V.norm(V.cross(V.mul(n,-1),[0,1,0])); return [r, V.cross(r,n)]; }
+function area2(pts){ let a=0; for (let i=0;i<pts.length;i++){ const p=pts[i], q=pts[(i+1)%pts.length]; a+=p[0]*q[1]-q[0]*p[1]; } return a/2; }
+
+// one part -> list of islands {w,h,faces:[{v,n,uv,origin,r,d,kind}]} (all in mm)
+function partIslands(pt, k){            // k = px per mm
+  let pts = pt.pts.map(p => [...p]);
+  if (pts.length < 3 || Math.abs(area2(pts)) < 1e-6) return [];
+  if (area2(pts) < 0) pts.reverse();
+  let c0, c1, Pf, axis;
+  const e = 0.03 * (1 + P.parts.indexOf(pt) % 7);   // parts sharing a plane would z-fight: nudge each a hair apart
+  if (pt.kind === "side"){ c0 = Math.min(pt.z0,pt.z1) - e; c1 = Math.max(pt.z0,pt.z1) + e; Pf = (a,b,c) => [a,b,c]; axis = [0,0,1]; }
+  else { c0 = Math.min(pt.x0,pt.x1) - e; c1 = Math.max(pt.x0,pt.x1) + e; Pf = (a,b,c) => [c,b,a]; axis = [1,0,0]; }
+  if (c1 - c0 < 1e-6) return [];
+  const isl = [];
+  for (const s of [1,-1]){
+    let vs = (s > 0 ? pts : [...pts].reverse()).map(([a,b]) => Pf(a,b,s > 0 ? c1 : c0));
+    let n = newell(vs); if (V.dot(n, V.mul(axis,s)) < 0){ vs.reverse(); n = V.mul(n,-1); }
+    const [r,d] = outsideAxes(n);
+    const uv = vs.map(p => [V.dot(p,r)*k, V.dot(p,d)*k]);
+    const mnu = Math.min(...uv.map(q=>q[0])), mnv = Math.min(...uv.map(q=>q[1]));
+    const f = {v:vs, n, r, d, kind: s > 0 ? "cap+" : "cap-", uv: uv.map(q => [q[0]-mnu, q[1]-mnv])};
+    f.origin = V.add(V.add(V.mul(r,mnu/k), V.mul(d,mnv/k)), V.mul(n, V.dot(vs[0],n)));
+    isl.push({faces:[f], w:Math.max(...f.uv.map(q=>q[0])), h:Math.max(...f.uv.map(q=>q[1]))});
+  }
+  const strip = []; let acc = 0; const depth = (c1-c0)*k;
+  for (let i=0;i<pts.length;i++){
+    const [u0,v0] = pts[i], [u1,v1] = pts[(i+1)%pts.length]; const L = Math.hypot(u1-u0,v1-v0); if (L < 1e-6) continue;
+    const a0 = Pf(u0,v0,c1), a1 = Pf(u1,v1,c1), b1 = Pf(u1,v1,c0), b0 = Pf(u0,v0,c0);
+    const n = V.norm(V.sub(Pf(v1-v0,-(u1-u0),0), Pf(0,0,0)));
+    let vs = [a0,b0,b1,a1]; if (V.dot(V.cross(V.sub(vs[1],vs[0]),V.sub(vs[2],vs[0])),n) < 0) vs.reverse();
+    acc = Math.ceil(acc - 1e-6);          // every face starts on a whole texel, so no texel is shared with its neighbour
+    const r = V.norm(V.sub(a1,a0)), d = V.norm(V.sub(b0,a0)), origin = V.sub(a0, V.mul(r, acc/k));
+    strip.push({v:vs, n, r, d, origin, kind:"edge", uv: vs.map(p => [V.dot(V.sub(p,origin),r)*k, V.dot(V.sub(p,origin),d)*k])});
+    acc += L*k;
+  }
+  isl.push({faces:strip, w:acc, h:depth});
+  return isl;
+}
+
+function pip(x, y, poly){ let ins = false; for (let i=0,j=poly.length-1;i<poly.length;j=i++){ const [xi,yi]=poly[i],[xj,yj]=poly[j];
+  if ((yi>y)!==(yj>y) && x < (xj-xi)*(y-yi)/(yj-yi+1e-30)+xi) ins = !ins; } return ins; }
+
+function decalHit(dc, p, n){                  // p in mm
+  if (Math.abs(n[2]) < .9) return false;
+  if (dc.side === "right" && n[2] < 0) return false;
+  if (dc.side === "left" && n[2] > 0) return false;
+  const x0=Math.min(dc.x0,dc.x1), x1=Math.max(dc.x0,dc.x1), y0=Math.min(dc.y0,dc.y1), y1=Math.max(dc.y0,dc.y1);
+  if (dc.shape === "circle"){ const cx=(x0+x1)/2, cy=(y0+y1)/2, rx=(x1-x0)/2||1, ry=(y1-y0)/2||1; return ((p[0]-cx)/rx)**2 + ((p[1]-cy)/ry)**2 <= 1; }
+  return p[0]>=x0 && p[0]<x1 && p[1]>=y0 && p[1]<y1;
+}
+
+let built = null;
+function buildModel(){
+  const k = P.ppm / 1000, t = texel();
+  const items = [];
+  for (const pt of P.parts){ if (pt.hidden) continue; for (const isl of partIslands(pt, k)){ isl.part = pt; isl.W = Math.ceil(isl.w - 1e-6); isl.H = Math.ceil(isl.h - 1e-6); items.push(isl); } }
+  // shelf pack
+  const pad = 2; items.sort((a,b) => b.H - a.H || b.W - a.W);
+  const area = items.reduce((s,i) => s + (i.W+2*pad)*(i.H+2*pad), 0);
+  let W = 16; while (W*W < area*1.25 || W < Math.max(16,...items.map(i=>i.W+2*pad))) W *= 2;
+  let x=0, y=0, shelf=0;
+  for (const i of items){ if (x + i.W + 2*pad > W){ x = 0; y += shelf; shelf = 0; } i.x = x+pad; i.y = y+pad; x += i.W+2*pad; shelf = Math.max(shelf, i.H+2*pad); }
+  const H = Math.max(16, Math.ceil((y+shelf)/16)*16);
+  // paint
+  const img = new ImageData(W, H), lay = new ImageData(W, H);
+  const put = (d, px, py, c) => { const o = (py*W+px)*4; d[o]=c[0]; d[o+1]=c[1]; d[o+2]=c[2]; d[o+3]=255; };
+  let rnd = 7;
+  for (const isl of items){
+    const rp = ramps[isl.part.mat] || ramps.steel, kind = (MATS[isl.part.mat]||MATS.steel).kind;
+    for (let py=Math.max(0,isl.y-2); py<Math.min(H,isl.y+isl.H+2); py++) for (let px=Math.max(0,isl.x-2); px<Math.min(W,isl.x+isl.W+2); px++) put(img.data,px,py,rp[2]);
+    rnd = (rnd*1103515245+12345)>>>0; const lc = [90+rnd%140, 90+(rnd>>8)%140, 90+(rnd>>16)%140];
+    const decals = P.decals.filter(dc => !dc.part || dc.part === isl.part.id);
+    for (const f of isl.faces){
+      const xs = f.uv.map(q=>q[0]), ys = f.uv.map(q=>q[1]);
+      const bx0 = Math.floor(Math.min(...xs)), by0 = Math.floor(Math.min(...ys)), bx1 = Math.max(bx0+1, Math.ceil(Math.max(...xs))), by1 = Math.max(by0+1, Math.ceil(Math.max(...ys)));
+      const bw = bx1-bx0, bh = by1-by0, inside = new Uint8Array(bw*bh);
+      let any = false;
+      for (let j=0;j<bh;j++) for (let i=0;i<bw;i++){ const X = bx0+i, Y = by0+j;
+        if (pip(X+.5,Y+.5,f.uv) || pip(X+.05,Y+.05,f.uv) || pip(X+.95,Y+.05,f.uv) || pip(X+.05,Y+.95,f.uv) || pip(X+.95,Y+.95,f.uv)){ inside[j*bw+i]=1; any = true; } }
+      if (!any) inside[(bh>>1)*bw + (bw>>1)] = 1;
+      const isIn = (i,j) => i>=0 && j>=0 && i<bw && j<bh && inside[j*bw+i];
+      let maxRow = 0, maxCol = 0;
+      for (let j=0;j<bh;j++){ let c=0; for (let i=0;i<bw;i++) c += inside[j*bw+i]; maxRow = Math.max(maxRow,c); }
+      for (let i=0;i<bw;i++){ let c=0; for (let j=0;j<bh;j++) c += inside[j*bw+i]; maxCol = Math.max(maxCol,c); }
+      const small = Math.min(maxRow, maxCol) <= 2;
+      for (let j=0;j<bh;j++) for (let i=0;i<bw;i++){
+        if (!inside[j*bw+i]) continue;
+        const u = bx0+i+.5, v = by0+j+.5;
+        const p = V.add(V.add(f.origin, V.mul(f.r, u/k)), V.mul(f.d, v/k));   // mm
+        let ramp = rp, s = pattern(kind, V.mul(p,.001), isl.part);
+        for (const dc of decals){
+          if (!decalHit(dc, p, f.n)) continue;
+          const y0 = Math.min(dc.y0,dc.y1), y1 = Math.max(dc.y0,dc.y1);
+          if (dc.effect === "inset"){ s = 1; if (p[1] >= y1 - t) s = 0; else if (p[1] < y0 + t) s = 3; }
+          else if (dc.effect === "hole"){ ramp = ramps.void; s = 1; }
+          else if (dc.effect === "dark") s = Math.max(0, Math.min(s, 2) - 1);
+          else if (dc.effect === "light") s = 3;
+          else if (dc.effect === "shine") s = 4;
+          else if (dc.effect === "paint"){ ramp = ramps[dc.mat] || rp; s = 2 + (s - 2) * .5; }
+        }
+        if (isl.part.bevel !== false && !small){
+          const top = !isIn(i,j-1) || !isIn(i-1,j), bot = !isIn(i,j+1) || !isIn(i+1,j);
+          if (top && !bot) s += 1; else if (bot && !top) s -= 1;
+        }
+        s = Math.max(0, Math.min(4, Math.round(s)));
+        const ax = bx0+i+isl.x, ay = by0+j+isl.y;
+        if (ax < W && ay < H){ put(img.data, ax, ay, ramp[s]); const ch = ((ax+ay)&1) ? 1 : .8; put(lay.data, ax, ay, lc.map(c=>c*ch)); }
+      }
+      const cu = f.uv.reduce((a,q) => a + q[0], 0)/f.uv.length, cvv = f.uv.reduce((a,q) => a + q[1], 0)/f.uv.length;
+      f.auv = f.uv.map(q => { const du = cu - q[0], dv = cvv - q[1], l = Math.hypot(du,dv) || 1, k2 = Math.min(.02, l*.5)/l;
+        return [(q[0] + du*k2 + isl.x)/W, (q[1] + dv*k2 + isl.y)/H]; });
+    }
+  }
+  // mesh arrays in Godot/glTF frame: X = -z, Y = y, Z = x, metres, origin at the Grip marker
+  const g = P.markers.Grip, toOut = p => [-(p[2]-g[2])*.001, (p[1]-g[1])*.001, (p[0]-g[0])*.001], nOut = n => [-n[2], n[1], n[0]];
+  const pos = [], nrm = [], uvs = [], idx = [];
+  for (const isl of items) for (const f of isl.faces){
+    const base = pos.length/3;
+    f.v.forEach((p,i) => { pos.push(...toOut(p)); nrm.push(...nOut(f.n)); uvs.push(...f.auv[i]); });
+    let tris;
+    if (f.v.length === 4 && f.kind === "edge") tris = [[0,1,2],[0,2,3]];
+    else {
+      const [r,d] = outsideAxes(f.n);
+      tris = THREE.ShapeUtils.triangulateShape(f.v.map(p => new THREE.Vector2(V.dot(p,r), -V.dot(p,d))), []);
+    }
+    for (let [a,b,c] of tris){
+      const e = V.cross(V.sub(f.v[b],f.v[a]), V.sub(f.v[c],f.v[a]));
+      if (V.dot(e, f.n) < 0) [b,c] = [c,b];
+      idx.push(base+a, base+b, base+c);
+    }
+  }
+  // bounds in mm
+  let mn=[1e9,1e9,1e9], mx=[-1e9,-1e9,-1e9];
+  for (const pt of P.parts){ if (pt.hidden) continue; for (const q of pt.pts){ const p = pt.kind==="side" ? [q[0],q[1],0] : [pt.x0,q[1],q[0]]; for (let a=0;a<3;a++){ mn[a]=Math.min(mn[a],p[a]); mx[a]=Math.max(mx[a],p[a]); } } if (pt.kind==="section"){ mn[0]=Math.min(mn[0],pt.x0,pt.x1); mx[0]=Math.max(mx[0],pt.x0,pt.x1);} }
+  built = {W, H, img, lay, pos, nrm, uvs, idx, toOut, length: mx[0]-mn[0]};
+  return built;
+}
+
+// ------------------------------------------------------------ 3D bench
+const v3 = $("#view3d");
+const renderer = new THREE.WebGLRenderer({antialias:false, preserveDrawingBuffer:true});
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+v3.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8c98a4);
+const cam3 = new THREE.PerspectiveCamera(30, 1, .01, 50); cam3.position.set(-1.1, .5, .9);
+const orbit = new OrbitControls(cam3, renderer.domElement); orbit.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x55504a, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1, 2, 1.2); scene.add(sun);
+const grid = new THREE.GridHelper(2, 20, 0x5f6a75, 0x7a8590); grid.position.y = -.3; scene.add(grid);
+const atlasCv = document.createElement("canvas");
+const tex = new THREE.CanvasTexture(atlasCv); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace;
+const mat3 = new THREE.MeshStandardMaterial({map:tex, roughness:.9, metalness:0});
+const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat3); scene.add(mesh);
+const mkGroup = new THREE.Group(); scene.add(mkGroup);
+let pixelMode = false, firstFrame = true;
+function size3(){ const w = v3.clientWidth, h = v3.clientHeight, d = pixelMode ? .25 : Math.min(2, devicePixelRatio); renderer.setPixelRatio(d); renderer.setSize(w, h, false); cam3.aspect = w/h; cam3.updateProjectionMatrix(); }
+new ResizeObserver(() => { size3(); draw(); }).observe(v3);
+(function loop(){ requestAnimationFrame(loop); orbit.update(); renderer.render(scene, cam3); })();
+$("#vPix").onclick = e => { pixelMode = !pixelMode; e.target.classList.toggle("on", pixelMode); v3.classList.toggle("px", pixelMode); size3(); };
+$("#vMk").onclick = e => { mkGroup.visible = !mkGroup.visible; e.target.classList.toggle("on", mkGroup.visible); };
+
+let buildTimer = 0;
+function scheduleBuild(){ clearTimeout(buildTimer); buildTimer = setTimeout(rebuild, 60); }
+function rebuild(){
+  const b = buildModel();
+  atlasCv.width = b.W; atlasCv.height = b.H;
+  const ctx = atlasCv.getContext("2d");
+  let note = "generated";
+  if (atlasOverride && atlasOverride.width === b.W && atlasOverride.height === b.H){ ctx.drawImage(atlasOverride, 0, 0); note = "your painting"; }
+  else { ctx.putImageData(b.img, 0, 0); if (atlasOverride){ note = "shape changed: back to generated"; atlasOverride = null; } }
+  $("#atlasNote").textContent = note; $("#bAtlasClr").hidden = !atlasOverride;
+  tex.needsUpdate = true;
+  const a = $("#atlas"); a.width = b.W; a.height = b.H; a.getContext("2d").drawImage(atlasCv, 0, 0);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(b.pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(b.nrm, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(b.uvs, 2));
+  geo.setIndex(b.idx); mesh.geometry.dispose(); mesh.geometry = geo;
+  mkGroup.clear();
+  for (const [name] of MARKERS){ const m = P.markers[name]; if (!m) continue;
+    const s = new THREE.Mesh(new THREE.SphereGeometry(.008, 8, 6), new THREE.MeshBasicMaterial({color: name === "Grip" ? 0xff6a2b : 0x43c6b2, depthTest:false}));
+    s.renderOrder = 9; s.position.fromArray(b.toOut(m)); mkGroup.add(s); }
+  $("#sLen").textContent = Math.round(b.length) + " mm"; $("#sTri").textContent = b.idx.length/3; $("#sTex").textContent = b.W + "×" + b.H;
+  if (firstFrame){ frame3(); firstFrame = false; }
+  renderChecks();
+}
+function frame3(){ mesh.geometry.computeBoundingSphere(); const bs = mesh.geometry.boundingSphere; if (!bs) return;
+  orbit.target.copy(bs.center); cam3.position.copy(bs.center).add(new THREE.Vector3(-1.1, .45, .75).normalize().multiplyScalar(bs.radius*3.4)); grid.position.y = bs.center.y - bs.radius*.7; }
+
+function renderChecks(){
+  const out = [], mk = P.markers, lenOK = built && built.length > 50;
+  out.push([lenOK, lenOK ? `Model has ${P.parts.filter(p=>!p.hidden).length} parts` : "Add some parts"]);
+  for (const [n,,req] of MARKERS) if (req) out.push([!!mk[n], `${n} marker placed`]);
+  if (mk.Grip && mk.Muzzle) out.push([mk.Muzzle[0] > mk.Grip[0], "Muzzle is in front of the grip (points +Z in Godot)"]);
+  if (mk.Shoulder && mk.Grip) out.push([mk.Shoulder[0] < mk.Grip[0], "Shoulder (butt) is behind the grip"]);
+  $("#checks").innerHTML = out.map(([ok,t]) => `<li class="${ok?"":"bad"}">${esc(t)}</li>`).join("");
+}
+
+// ------------------------------------------------------------ desktop app (Trunnion.exe serves this page and answers /api/*)
+let desk = null;
+async function detectDesk(){
+  if (!/^https?:$/.test(location.protocol) || !/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  try { const r = await fetch("/api/hello"); const j = r.ok ? await r.json() : null; if (j?.app === "trunnion") desk = j; } catch {}
+  if (!desk) return;
+  setInterval(() => fetch("/api/ping").catch(() => {}), 4000);
+  $("#exportHint").innerHTML = "Saves the .glb straight into a folder you pick, such as <b>3d-test/tactics/models/</b>. Trunnion remembers the folder.";
+  $("#bExport2").textContent = "Export .glb for Godot";
+}
+async function deskSave(filename, data){
+  const body = data instanceof Blob ? data : new Blob([data]);
+  const r = await fetch("/api/save?name=" + encodeURIComponent(filename), {method:"POST", body});
+  const j = await r.json().catch(() => ({status:"error"}));
+  if (j.status === "saved") toast("Saved " + j.path); else if (j.status === "cancelled") toast("Not saved"); else toast("Couldn't save: " + (j.error || r.status));
+}
+
+// ------------------------------------------------------------ export
+let dl = null; (async () => { try { dl = await window.claude?.use?.("downloads"); } catch {} })();
+async function offer(filename, data){
+  if (desk) return deskSave(filename, data);
+  if (!dl){ try { dl = await window.claude?.use?.("downloads"); } catch {} }
+  if (dl){ try { await dl.save({filename, data}); toast("Saved " + filename); } catch (e){ toast(e?.code === "declined" ? "Download cancelled" : "Couldn't save: " + (e?.message || e?.code || e)); } return; }
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data]));
+  const a = document.createElement("a"); a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+const fileName = () => (P.name || "gun").toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "gun";
+const pngOf = cv => new Promise(r => cv.toBlob(b => b.arrayBuffer().then(x => r(new Uint8Array(x))), "image/png"));
+
+function exportGLB(){
+  return new Promise((res, rej) => {
+    const root = new THREE.Group(); root.name = P.name || "Gun";
+    const m = new THREE.Mesh(mesh.geometry, mat3); m.name = (P.name || "Gun") + "_mesh"; root.add(m);
+    for (const [n] of MARKERS){ if (!P.markers[n]) continue; const o = new THREE.Object3D(); o.name = n; o.position.fromArray(built.toOut(P.markers[n])); root.add(o); }
+    new GLTFExporter().parse(root, r => res(new Uint8Array(r)), rej, {binary:true});
+  });
+}
+const CRC = (() => { const t = new Uint32Array(256); for (let n=0;n<256;n++){ let c=n; for (let k=0;k<8;k++) c = c&1 ? 0xedb88320^(c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+const crc32 = d => { let c = 0xffffffff; for (const b of d) c = CRC[(c^b)&255]^(c>>>8); return (c^0xffffffff)>>>0; };
+function zip(files){                      // files: [[name, Uint8Array]] -> Blob (stored, no compression)
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for (const [name, data] of files){
+    const nb = enc.encode(name), crc = crc32(data), h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true); h.setUint16(4,20,true); h.setUint32(14,crc,true); h.setUint32(18,data.length,true); h.setUint32(22,data.length,true); h.setUint16(26,nb.length,true);
+    parts.push(h, nb, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true); c.setUint16(4,20,true); c.setUint16(6,20,true); c.setUint32(16,crc,true); c.setUint32(20,data.length,true); c.setUint32(24,data.length,true); c.setUint16(28,nb.length,true); c.setUint32(42,off,true);
+    cen.push(c, nb); off += 30 + nb.length + data.length;
+  }
+  const csize = cen.reduce((s,x) => s + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true); e.setUint16(8,files.length,true); e.setUint16(10,files.length,true); e.setUint32(12,csize,true); e.setUint32(16,off,true);
+  return new Blob([...parts, ...cen, e], {type:"application/zip"});
+}
+async function doExport(){
+  if (!built || !built.idx.length){ toast("Nothing to export yet"); return; }
+  const n = fileName(), glb = await exportGLB(), png = await pngOf(atlasCv), enc = new TextEncoder();
+  if (desk) return offer(n + ".glb", glb);           // desktop: the .glb goes straight into the Godot project
+  const readme = `${P.name} - made with Trunnion\n\n1. Copy ${n}.glb into 3d-test/tactics/models/\n2. Godot imports it with crisp (nearest) pixels and these marker nodes:\n   ${MARKERS.filter(([k]) => P.markers[k]).map(([k]) => k).join(", ")}\n3. To give soldiers this gun, in tactics/scripts/unit/unit_model.gd after "soldier = Soldier.new()" add:\n   soldier.weapon_scene = preload("res://tactics/models/${n}.glb")\n\nModel faces +Z, Y up, metres, origin at the Grip marker. Length ${Math.round(built.length)} mm.\n${n}.trunnion.json reopens this project in Trunnion. ${n}_atlas.png is the texture.\n`;
+  await offer(n + ".zip", zip([[n + ".glb", glb], [n + "_atlas.png", png], [n + ".trunnion.json", enc.encode(JSON.stringify(P))], ["README.txt", enc.encode(readme)]]));
+}
+$("#bExport").onclick = $("#bExport2").onclick = doExport;
+$("#bSave").onclick = () => offer(fileName() + ".trunnion.json", JSON.stringify(P, null, 1));
+$("#bAtlasDl").onclick = async () => { await offer(fileName() + "_atlas.png", await pngOf(atlasCv)); };
+$("#bAtlasUp").onclick = () => $("#fAtlas").click();
+$("#bAtlasClr").onclick = () => { atlasOverride = null; rebuild(); };
+$("#fAtlas").onchange = e => { const f = e.target.files[0]; if (!f) return; const im = new Image();
+  im.onload = () => { if (im.width !== built.W || im.height !== built.H){ toast(`That PNG is ${im.width}×${im.height}; the texture is ${built.W}×${built.H}`); return; } atlasOverride = im; rebuild(); toast("Using your painted texture"); };
+  im.src = URL.createObjectURL(f); e.target.value = ""; };
+$("#bOpen").onclick = () => $("#fOpen").click();
+$("#fOpen").onchange = async e => { const f = e.target.files[0]; if (!f) return; try { commit(); load(JSON.parse(await f.text())); toast("Opened " + f.name); } catch { toast("That file isn't a Trunnion project"); } e.target.value = ""; };
+
+// ------------------------------------------------------------ blueprint editor
+const cv = $("#cv"), cx = cv.getContext("2d"), stage = $("#stage");
+let refImg = null, drawing = null, drag = null, hover = null, calib = null;
+const probe = document.createElement("i"); probe.style.display = "none"; document.body.append(probe);
+const css = n => { probe.style.color = `var(${n})`; return getComputedStyle(probe).color; };   // resolves light-dark()
+const S = (a,b) => [view.x + a*view.s, view.y - b*view.s];
+const W2 = (sx,sy) => [(sx - view.x)/view.s, (view.y - sy)/view.s];
+const front = () => view.mode === "front";
+// 2D outline of a part in the current view
+function outline(pt){
+  if (!front()) return pt.kind === "side" ? pt.pts : rectPts(pt.x0, pt.x1, ...yr(pt));
+  return pt.kind === "section" ? pt.pts : rectPts(pt.z0, pt.z1, ...yr(pt));
+}
+const yr = pt => [Math.min(...pt.pts.map(p=>p[1])), Math.max(...pt.pts.map(p=>p[1]))];
+const rectPts = (a0,a1,b0,b1) => [[a0,b0],[a1,b0],[a1,b1],[a0,b1]];
+const editable = pt => front() ? pt.kind === "section" : pt.kind === "side";   // points editable here
+function fitView(){
+  const r = stage.getBoundingClientRect(); if (!r.width || !P) return;
+  let mn=[1e9,1e9], mx=[-1e9,-1e9];
+  for (const pt of P.parts){ if (pt.hidden) continue; for (const q of outline(pt)){ mn[0]=Math.min(mn[0],q[0]); mn[1]=Math.min(mn[1],q[1]); mx[0]=Math.max(mx[0],q[0]); mx[1]=Math.max(mx[1],q[1]); } }
+  if (mn[0] > mx[0]){ mn = [-50,-50]; mx = [900,80]; }
+  const pad = 60, w = mx[0]-mn[0] || 100, h = mx[1]-mn[1] || 100;
+  view.s = Math.min((r.width-2*pad)/w, (r.height-2*pad)/h);
+  view.x = r.width/2 - (mn[0]+w/2)*view.s; view.y = r.height/2 + (mn[1]+h/2)*view.s; draw();
+}
+function draw(){
+  if (!P) return;
+  const r = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width*dpr) || cv.height !== Math.round(r.height*dpr)){ cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr); }
+  cx.setTransform(dpr,0,0,dpr,0,0); cx.clearRect(0,0,r.width,r.height);
+  const ink = css("--ink"), mute = css("--mute"), line = css("--line"), acc = css("--acc"), acc2 = css("--acc2");
+  // reference photo
+  if (refImg && P.ref && !front()){ cx.globalAlpha = P.ref.op ?? .5; const [sx,sy] = S(P.ref.x, P.ref.y); cx.drawImage(refImg, sx, sy, refImg.width*P.ref.mm*view.s, refImg.height*P.ref.mm*view.s); cx.globalAlpha = 1; }
+  // grid
+  const [wx0,wy1] = W2(0,0), [wx1,wy0] = W2(r.width,r.height);
+  let step = [1,2,5,10,25,50,100,200].find(s => s*view.s >= 9) || 200;
+  cx.lineWidth = 1;
+  for (let gx = Math.floor(wx0/step)*step; gx <= wx1; gx += step){ const [sx] = S(gx,0), major = Math.abs(gx % 100) < 1e-6; cx.strokeStyle = major ? mute : line; cx.globalAlpha = major ? .55 : .55; cx.beginPath(); cx.moveTo(Math.round(sx)+.5,0); cx.lineTo(Math.round(sx)+.5,r.height); cx.stroke(); }
+  for (let gy = Math.floor(wy0/step)*step; gy <= wy1; gy += step){ const [,sy] = S(0,gy), major = Math.abs(gy % 100) < 1e-6; cx.strokeStyle = major ? mute : line; cx.beginPath(); cx.moveTo(0,Math.round(sy)+.5); cx.lineTo(r.width,Math.round(sy)+.5); cx.stroke(); }
+  cx.globalAlpha = 1;
+  cx.strokeStyle = acc2; cx.setLineDash([6,4]); const [,by] = S(0,0); cx.beginPath(); cx.moveTo(0,by); cx.lineTo(r.width,by); cx.stroke(); cx.setLineDash([]);
+  cx.fillStyle = mute; cx.font = "12px Inter, sans-serif";
+  const lstep = step*Math.ceil(70/(step*view.s));
+  for (let gx = Math.ceil(wx0/lstep)*lstep; gx <= wx1; gx += lstep){ const [sx] = S(gx,0); cx.fillText(Math.round(gx)+"", sx+3, r.height-6); }
+  cx.fillText("bore line", 6, by-5);
+  // parts (non-editable kinds in this view are drawn as flat blocks behind)
+  const order = [...P.parts.filter(p => !p.hidden && !editable(p)), ...P.parts.filter(p => !p.hidden && editable(p))];
+  for (const pt of order){
+    const ol = outline(pt), c = ramps[pt.mat]?.[2] || [128,128,128], isSel = sel.part === pt.id, ed = editable(pt);
+    cx.beginPath(); ol.forEach((q,i) => { const [sx,sy] = S(...q); i ? cx.lineTo(sx,sy) : cx.moveTo(sx,sy); }); cx.closePath();
+    cx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${ed ? .88 : .62})`; cx.fill();
+    cx.strokeStyle = isSel ? acc : (ed ? "rgba(0,0,0,.55)" : "rgba(0,0,0,.25)"); cx.lineWidth = isSel ? 2 : 1; cx.stroke();
+  }
+  // decals
+  if (!front()) for (const dc of P.decals){
+    const [ax,ay] = S(dc.x0,dc.y0), [bx,by2] = S(dc.x1,dc.y1), isS = sel.decal === dc.id;
+    cx.strokeStyle = isS ? acc : acc2; cx.lineWidth = isS ? 2 : 1.2; cx.setLineDash([4,3]); cx.beginPath();
+    if (dc.shape === "circle") cx.ellipse((ax+bx)/2,(ay+by2)/2,Math.abs(bx-ax)/2,Math.abs(by2-ay)/2,0,0,Math.PI*2); else cx.rect(ax,ay,bx-ax,by2-ay);
+    cx.stroke(); cx.setLineDash([]);
+    if (isS) for (const [hx,hy] of [[ax,ay],[bx,by2],[ax,by2],[bx,ay]]) handle(hx,hy,acc);
+  }
+  // selected part handles
+  const sp = part(sel.part);
+  if (sp && !sp.hidden){
+    if (editable(sp)) sp.pts.forEach((q,i) => { const [sx,sy] = S(...q); handle(sx,sy, i === sel.pt ? acc : ink, i === sel.pt); });
+    else { const ol = outline(sp), [y0,y1] = yr(sp), ym = (y0+y1)/2; for (const a of [ol[0][0], ol[1][0]]){ const [sx,sy] = S(a,ym); cx.fillStyle = acc; cx.fillRect(sx-4,sy-9,8,18); } }
+  }
+  // markers
+  for (const [n,,req] of MARKERS){ const m = P.markers[n]; if (!m) continue;
+    const [sx,sy] = front() ? S(m[2],m[1]) : S(m[0],m[1]), isS = sel.marker === n;
+    cx.strokeStyle = n === "Grip" ? acc : acc2; cx.lineWidth = isS ? 2.5 : 1.5;
+    cx.beginPath(); cx.arc(sx,sy,6,0,Math.PI*2); cx.moveTo(sx-10,sy); cx.lineTo(sx+10,sy); cx.moveTo(sx,sy-10); cx.lineTo(sx,sy+10); cx.stroke();
+    cx.font = `${req ? 600 : 500} 12px Inter, sans-serif`; cx.fillStyle = n === "Grip" ? acc : acc2; cx.fillText(n, sx+8, sy-8);
+  }
+  // in-progress drawing / dragging decal / calibration
+  if (drawing && drawing.pts.length){
+    cx.strokeStyle = acc; cx.lineWidth = 2; cx.beginPath(); drawing.pts.forEach((q,i) => { const [sx,sy] = S(...q); i ? cx.lineTo(sx,sy) : cx.moveTo(sx,sy); });
+    if (hover) cx.lineTo(...S(...hover)); cx.stroke(); drawing.pts.forEach(q => handle(...S(...q), acc));
+  }
+  if (drag?.type === "newdecal"){ const [ax,ay] = S(drag.a[0],drag.a[1]), [bx,by2] = S(drag.b[0],drag.b[1]); cx.strokeStyle = acc; cx.setLineDash([4,3]); cx.beginPath();
+    if (tool === "circle") cx.ellipse((ax+bx)/2,(ay+by2)/2,Math.abs(bx-ax)/2,Math.abs(by2-ay)/2,0,0,Math.PI*2); else cx.rect(ax,ay,bx-ax,by2-ay); cx.stroke(); cx.setLineDash([]); }
+  if (calib?.a){ const [ax,ay] = S(...calib.a); handle(ax,ay,acc,true); if (hover){ cx.strokeStyle = acc; cx.beginPath(); cx.moveTo(ax,ay); cx.lineTo(...S(...hover)); cx.stroke(); } }
+}
+function handle(x,y,c,fill){ cx.fillStyle = fill ? c : css("--field"); cx.strokeStyle = c; cx.lineWidth = 1.5; cx.beginPath(); cx.rect(x-4,y-4,8,8); cx.fill(); cx.stroke(); }
+
+// hit testing
+function hitTest(sx, sy){
+  const near = (q, d = 8) => { const [hx,hy] = S(...q); return Math.abs(hx-sx) <= d && Math.abs(hy-sy) <= d; };
+  const sp = part(sel.part), w = W2(sx,sy);
+  if (sp && !sp.hidden){
+    if (editable(sp)){ const i = sp.pts.findIndex(q => near(q)); if (i >= 0) return {type:"point", part:sp, i}; }
+    else { const ol = outline(sp), [y0,y1] = yr(sp), ym = (y0+y1)/2; for (const k of [0,1]) if (near([ol[k][0], ym], 10)) return {type:"edge", part:sp, k}; }
+  }
+  for (const [n] of MARKERS){ const m = P.markers[n]; if (m && near(front() ? [m[2],m[1]] : [m[0],m[1]], 9)) return {type:"marker", n}; }
+  if (!front()){
+    const dc = P.decals.find(d => d.id === sel.decal);
+    if (dc){ for (const [k,q] of [["a",[dc.x0,dc.y0]],["b",[dc.x1,dc.y1]],["ab",[dc.x0,dc.y1]],["ba",[dc.x1,dc.y0]]]) if (near(q)) return {type:"corner", dc, k}; }
+    for (const d of [...P.decals].reverse()){ const x0=Math.min(d.x0,d.x1),x1=Math.max(d.x0,d.x1),y0=Math.min(d.y0,d.y1),y1=Math.max(d.y0,d.y1);
+      if (w[0]>=x0 && w[0]<=x1 && w[1]>=y0 && w[1]<=y1 && (x1-x0)*view.s > 3) return {type:"decal", dc:d}; }
+  }
+  const order = [...P.parts.filter(p => !p.hidden && !editable(p)), ...P.parts.filter(p => !p.hidden && editable(p))].reverse();
+  for (const pt of order) if (pip(w[0], w[1], outline(pt))) return {type:"part", part:pt};
+  return null;
+}
+function setTip(){
+  const tips = {select:"<b>Select:</b> drag points, parts and markers · double-click an edge to add a point · Del removes a point · hold Shift to drag without snapping · right-drag or wheel to pan and zoom",
+    draw:"<b>Draw part:</b> click around the outline · click the first point or press Enter to finish · Esc cancels",
+    rect:"<b>Detail ▭:</b> drag a box over a part's side (drawn on both sides unless you choose one)", circle:"<b>Detail ○:</b> drag a circle for pins, rivets and ports",
+    refmove:"<b>Move photo:</b> drag the reference photo into place", calib:"<b>Set scale:</b> click one end of something you know the size of, then the other end"};
+  $("#tip").innerHTML = tips[tool];
+}
+function setTool(t){
+  if (front() && ["rect","circle","refmove","calib"].includes(t)){ toast("Switch to Side view for that"); return; }
+  tool = t; drawing = t === "draw" ? {pts:[]} : null; calib = t === "calib" ? {} : null;
+  $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t)); setTip(); draw();
+}
+$$("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$$("[data-view]").forEach(b => b.onclick = () => setView(b.dataset.view));
+function setView(m){ view.mode = m; $$("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === m));
+  $("#vbadge").textContent = m === "front" ? "FRONT VIEW · seen from behind (shooter's view) · edit sections, drag side parts' thickness" : "SIDE VIEW · right side · mm";
+  if (m === "front" && ["rect","circle","refmove","calib"].includes(tool)) setTool("select"); else setTool(tool); fitView(); }
+$("#bFit").onclick = fitView;
+
+function finishDrawing(){
+  if (!drawing || drawing.pts.length < 3){ toast("A part needs at least 3 points"); return; }
+  commit();
+  const n = P.parts.filter(p => /^Part \d+$/.test(p.name)).length + 1;
+  const np = front() ? sec("Part " + n, "steel", drawing.pts, 500, 600) : side("Part " + n, "steel", drawing.pts, -10, 10);
+  P.parts.push(np); sel = {part:np.id, pt:-1, decal:null, marker:null}; drawing = {pts:[]}; setTool("select"); changed();
+}
+
+cv.addEventListener("contextmenu", e => e.preventDefault());
+cv.addEventListener("pointerdown", e => {
+  cv.setPointerCapture(e.pointerId);
+  const sx = e.offsetX, sy = e.offsetY, w = W2(sx, sy), ws = e.shiftKey ? [w[0], w[1]] : [snapv(w[0]), snapv(w[1])];
+  if (e.button === 1 || e.button === 2 || e.altKey){ drag = {type:"pan", sx, sy, vx:view.x, vy:view.y}; return; }
+  if (tool === "draw"){
+    if (drawing.pts.length >= 3){ const [fx,fy] = S(...drawing.pts[0]); if (Math.hypot(fx-sx, fy-sy) < 10){ finishDrawing(); return; } }
+    drawing.pts.push(ws); draw(); return;
+  }
+  if (tool === "rect" || tool === "circle"){ drag = {type:"newdecal", a:ws, b:ws}; return; }
+  if (tool === "refmove"){ if (P.ref){ commit(); drag = {type:"ref", w, rx:P.ref.x, ry:P.ref.y}; } return; }
+  if (tool === "calib"){
+    if (!refImg){ toast("Load a reference photo first"); return; }
+    if (!calib.a){ calib.a = w; draw(); return; }
+    const a = calib.a, d = Math.hypot(w[0]-a[0], w[1]-a[1]); calib = {};
+    ask("Real length", "How long is that in real life, in millimetres? (AK-47 overall: 880)", "880", v => {
+      const real = parseFloat(v); if (!(real > 0) || d <= 0) return; commit();
+      const k = real/d; P.ref.x = a[0] + (P.ref.x - a[0])*k; P.ref.y = a[1] + (P.ref.y - a[1])*k; P.ref.mm *= k; changed(false); setTool("select"); toast("Photo scaled");
+    }); draw(); return;
+  }
+  const h = hitTest(sx, sy);
+  if (!h){ sel = {part:null, pt:-1, decal:null, marker:null}; drag = {type:"pan", sx, sy, vx:view.x, vy:view.y}; renderLists(); draw(); return; }
+  commit();
+  if (h.type === "point"){ sel.pt = h.i; drag = {type:"point", ...h, w, orig:[...h.part.pts[h.i]]}; }
+  else if (h.type === "edge"){ const key = (front() ? ["z0","z1"] : ["x0","x1"])[h.k]; drag = {type:"edge", ...h, key, w, orig:h.part[key]}; }
+  else if (h.type === "marker"){ sel = {part:sel.part, pt:-1, decal:null, marker:h.n}; drag = {type:"marker", n:h.n, w, orig:[...P.markers[h.n]]}; }
+  else if (h.type === "corner") drag = {type:"corner", ...h, w, o:[h.dc.x0,h.dc.y0,h.dc.x1,h.dc.y1]};
+  else if (h.type === "decal"){ sel = {part:null, pt:-1, decal:h.dc.id, marker:null}; drag = {type:"decal", dc:h.dc, w, o:[h.dc.x0,h.dc.y0,h.dc.x1,h.dc.y1]}; }
+  else if (h.type === "part"){ if (sel.part !== h.part.id) sel = {part:h.part.id, pt:-1, decal:null, marker:null}; else sel.pt = -1;
+    drag = {type:"move", part:h.part, w, orig:JSON.parse(JSON.stringify(h.part))}; }
+  drag.moved = false; renderLists(); draw();
+});
+cv.addEventListener("pointermove", e => {
+  const sx = e.offsetX, sy = e.offsetY, w = W2(sx, sy), ws = [snapv(w[0]), snapv(w[1])];
+  const sd = v => e.shiftKey ? v : snapv(v);                  // Shift = no snap
+  const dx = drag?.w ? sd(w[0] - drag.w[0]) : 0, dy = drag?.w ? sd(w[1] - drag.w[1]) : 0;
+  $("#coord").textContent = `${front() ? "z" : "x"} ${ws[0].toFixed(1)} · y ${ws[1].toFixed(1)} mm`;
+  hover = (tool === "draw" || calib?.a) ? ws : null;
+  if (!drag){ if (hover) draw(); return; }
+  drag.moved = true;
+  const t = drag.type;
+  if (t === "pan"){ view.x = drag.vx + sx - drag.sx; view.y = drag.vy + sy - drag.sy; }
+  else if (t === "point"){ drag.part.pts[drag.i] = [drag.orig[0] + dx, drag.orig[1] + dy]; if (drag.part.tube) delete drag.part.tube; scheduleBuild(); }
+  else if (t === "edge"){ drag.part[drag.key] = drag.orig + dx; scheduleBuild(); }
+  else if (t === "marker"){ const m = P.markers[drag.n]; m[front() ? 2 : 0] = drag.orig[front() ? 2 : 0] + dx; m[1] = drag.orig[1] + dy; if (drag.n === "Grip") scheduleBuild(); else { clearTimeout(buildTimer); buildTimer = setTimeout(rebuild, 150); } }
+  else if (t === "corner"){ const d = drag.dc, o = drag.o, kx = drag.k[0], ky = drag.k[1] || drag.k[0];
+    if (kx === "a") d.x0 = o[0] + dx; else d.x1 = o[2] + dx; if (ky === "a") d.y0 = o[1] + dy; else d.y1 = o[3] + dy; scheduleBuild(); }
+  else if (t === "decal"){ const o = drag.o; Object.assign(drag.dc, {x0:o[0]+dx, y0:o[1]+dy, x1:o[2]+dx, y1:o[3]+dy}); scheduleBuild(); }
+  else if (t === "move"){ const pt = drag.part, o = drag.orig;
+    pt.pts = o.pts.map(q => [q[0] + (editable(pt) ? dx : 0), q[1] + dy]);
+    if (!editable(pt)){ if (front()){ pt.z0 = o.z0 + dx; pt.z1 = o.z1 + dx; } else { pt.x0 = o.x0 + dx; pt.x1 = o.x1 + dx; } }
+    scheduleBuild(); }
+  else if (t === "ref"){ P.ref.x = drag.rx + w[0]-drag.w[0]; P.ref.y = drag.ry + w[1]-drag.w[1]; }
+  else if (t === "newdecal"){ drag.b = e.shiftKey ? [w[0], w[1]] : ws; }
+  draw();
+});
+cv.addEventListener("pointerup", () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.type === "newdecal"){
+    if (Math.abs(d.a[0]-d.b[0]) < 1 || Math.abs(d.a[1]-d.b[1]) < 1){ draw(); return; }
+    commit(); const dc = {id:nid(), shape: tool === "circle" ? "circle" : "rect", x0:Math.min(d.a[0],d.b[0]), y0:Math.min(d.a[1],d.b[1]), x1:Math.max(d.a[0],d.b[0]), y1:Math.max(d.a[1],d.b[1]), effect: tool === "circle" ? "shine" : "inset", side:"both", part:null};
+    P.decals.push(dc); sel = {part:null, pt:-1, decal:dc.id, marker:null}; setTool("select"); changed(); return;
+  }
+  if (d.type === "pan"){ draw(); return; }
+  if (!d.moved && d.type !== "ref") hist.pop();  // a plain click changed nothing
+  changed(d.type !== "ref");
+});
+cv.addEventListener("dblclick", e => {
+  if (tool === "draw"){ if (drawing.pts.length > 3) drawing.pts.pop(); finishDrawing(); return; }
+  const sp = part(sel.part); if (!sp || !editable(sp)) return;
+  const sx = e.offsetX, sy = e.offsetY; let best = -1, bd = 10;
+  sp.pts.forEach((q,i) => { const [ax,ay] = S(...q), [bx,by] = S(...sp.pts[(i+1)%sp.pts.length]);
+    const L2 = (bx-ax)**2+(by-ay)**2 || 1, t = Math.max(0,Math.min(1,((sx-ax)*(bx-ax)+(sy-ay)*(by-ay))/L2));
+    const dd = Math.hypot(sx-ax-t*(bx-ax), sy-ay-t*(by-ay)); if (dd < bd){ bd = dd; best = i; } });
+  if (best < 0) return;
+  commit(); const w = W2(sx,sy); sp.pts.splice(best+1, 0, e.shiftKey ? [w[0], w[1]] : [snapv(w[0]), snapv(w[1])]); if (sp.tube) delete sp.tube; sel.pt = best+1; changed();
+});
+cv.addEventListener("wheel", e => { e.preventDefault(); const k = Math.exp(-e.deltaY*.0015), sx = e.offsetX, sy = e.offsetY;
+  view.x = sx - (sx-view.x)*k; view.y = sy - (sy-view.y)*k; view.s *= k; draw(); }, {passive:false});
+
+// ------------------------------------------------------------ side panels
+const matOpts = cur => Object.entries(MATS).map(([k,m]) => `<option value="${k}"${k===cur?" selected":""}>${esc(m.label)}</option>`).join("");
+const num = (id, label, v, step = 0.5) => `<label class="f">${esc(label)}<input type="number" step="${step}" data-k="${id}" value="${+(+v).toFixed(2)}"></label>`;
+function renderLists(){
+  // parts
+  $("#plist").innerHTML = `<style>#plist{margin-top:8px;border:1px solid var(--line);border-radius:8px;overflow:hidden;max-height:290px;overflow-y:auto}
+  .pr{display:flex;align-items:center;gap:6px;padding:4px 6px;border-bottom:1px solid var(--line);cursor:pointer}.pr:last-child{border:0}
+  .pr.on{background:color-mix(in srgb,var(--acc) 18%,transparent)}.pr .sw{width:12px;height:12px;border-radius:3px;flex:none;border:1px solid #0004}
+  .pr .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pr .k{font-size:11px;color:var(--mute)}.pr button{min-height:24px;padding:0 6px;font-size:12px}
+  .pr.hid .nm{opacity:.45;text-decoration:line-through}</style>` +
+  P.parts.map(p => { const c = ramps[p.mat]?.[2] || [99,99,99];
+    return `<div class="pr${sel.part===p.id?" on":""}${p.hidden?" hid":""}" data-id="${p.id}"><span class="sw" style="background:rgb(${c})"></span><span class="nm">${esc(p.name)}</span><span class="k">${p.kind==="side"?"side":p.tube?"tube":"section"}</span><button data-a="hide" title="${p.hidden?"Show":"Hide (hidden parts are not exported)"}">${p.hidden?"show":"hide"}</button></div>`; }).join("");
+  $$("#plist .pr").forEach(r => r.onclick = e => { const p = part(r.dataset.id);
+    if (e.target.dataset.a === "hide"){ commit(); p.hidden = !p.hidden; changed(); return; }
+    sel = {part:p.id, pt:-1, decal:null, marker:null}; draw(); renderLists(); });
+  // properties
+  const sp = part(sel.part), dc = P.decals.find(d => d.id === sel.decal);
+  let h = "";
+  if (sp){
+    h = `<h2>${esc(sp.name)}</h2><div class="grid2"><label class="f" style="grid-column:1/-1">Name<input data-k="name" value="${esc(sp.name)}"></label>
+      <label class="f">Type<select data-k="kind"><option value="side"${sp.kind==="side"?" selected":""}>Side part</option><option value="section"${sp.kind==="section"&&!sp.tube?" selected":""}>Section</option><option value="tube"${sp.tube?" selected":""}>Tube</option></select></label>
+      <label class="f">Material<select data-k="mat">${matOpts(sp.mat)}</select></label>
+      ${MATS[sp.mat]?.kind==="wood" ? `<label class="f">Wood grain<select data-k="grain"><option value="x"${(sp.grain||"x")==="x"?" selected":""}>Along the gun</option><option value="y"${sp.grain==="y"?" selected":""}>Up and down</option><option value="z"${sp.grain==="z"?" selected":""}>Across</option></select></label>` : `<label class="f">Edge highlight<select data-k="bevel"><option value="1">On</option><option value="0"${sp.bevel===false?" selected":""}>Off</option></select></label>`}`;
+    if (sp.kind === "side") h += num("thick","Thickness (mm)",Math.abs(sp.z1-sp.z0)) + num("zc","Offset → right (mm)",(sp.z0+sp.z1)/2);
+    else h += num("x0","Starts at x (mm)",Math.min(sp.x0,sp.x1),1) + num("x1","Ends at x (mm)",Math.max(sp.x0,sp.x1),1);
+    h += `</div>`;
+    if (sp.kind === "section"){ const t = sp.tube || {d:Math.round(Math.max(...sp.pts.map(p=>Math.abs(p[0])))*2), cy:Math.round((yr(sp)[0]+yr(sp)[1])/2), n:8};
+      h += `<p class="hint">${sp.tube ? "Round part: edit its size here." : "Shape it in Front view, or make it round:"}</p><div class="grid2">${num("td","Diameter (mm)",t.d)}${num("ty","Centre height y",t.cy)}
+        <label class="f">Sides<select data-k="tn">${[4,6,8,10,12].map(n=>`<option${n===t.n?" selected":""}>${n}</option>`).join("")}</select></label>
+        <label class="f">&nbsp;<button data-act="round" style="width:100%">${sp.tube?"Update tube":"Make round"}</button></label></div>`; }
+    h += `<div class="row" style="margin-top:8px"><button data-act="dup">Duplicate</button><button data-act="mirror" title="Copy to the other side (left/right)">Mirror copy</button><button data-act="up">↑</button><button data-act="down">↓</button><button data-act="del" style="color:var(--acc)">Delete</button></div>
+      <p class="hint">${editable(sp) ? `${sp.pts.length} points · drag them on the blueprint · double-click an edge to add one` : `Edit its outline in ${sp.kind==="side"?"Side":"Front"} view`}</p>`;
+  } else if (dc){
+    h = `<h2>Detail</h2><div class="grid2"><label class="f">Effect<select data-k="effect">${Object.entries(EFFECTS).map(([k,v]) => `<option value="${k}"${dc.effect===k?" selected":""}>${v}</option>`).join("")}</select></label>
+      <label class="f">On<select data-k="side"><option value="both">Both sides</option><option value="right"${dc.side==="right"?" selected":""}>Right side</option><option value="left"${dc.side==="left"?" selected":""}>Left side</option></select></label>
+      ${dc.effect==="paint" ? `<label class="f">Material<select data-k="dmat">${matOpts(dc.mat||"steel_bright")}</select></label>` : ""}
+      <label class="f">Only on<select data-k="dpart"><option value="">Every part</option>${P.parts.map(p => `<option value="${p.id}"${dc.part===p.id?" selected":""}>${esc(p.name)}</option>`).join("")}</select></label></div>
+      <div class="row" style="margin-top:8px"><button data-act="ddel" style="color:var(--acc)">Delete detail</button></div>`;
+  } else h = `<p class="hint" style="margin-top:12px">Click a part or a detail on the blueprint to edit it.</p>`;
+  const pr = $("#props"); pr.innerHTML = h;
+  pr.querySelectorAll("[data-k]").forEach(inp => inp.onchange = () => editProp(inp.dataset.k, inp.value));
+  pr.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act));
+  // markers
+  $("#mlist").innerHTML = MARKERS.map(([n,desc,req]) => { const m = P.markers[n];
+    return `<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><b class="lab" style="font-size:16px;color:${n==="Grip"?"var(--acc)":"var(--acc2)"}">${n}${req?"":' <span class="hint">optional</span>'}</b></div>
+    <div class="hint" style="margin:0 0 3px">${esc(desc)}</div><div class="grid2" style="grid-template-columns:1fr 1fr 1fr">${["x","y","z"].map((a,i) => `<input type="number" step="0.5" aria-label="${n} ${a}" data-m="${n}" data-i="${i}" value="${m?+m[i].toFixed(1):0}">`).join("")}</div></div>`; }).join("");
+  $$("#mlist [data-m]").forEach(inp => inp.onchange = () => { commit(); P.markers[inp.dataset.m][+inp.dataset.i] = parseFloat(inp.value) || 0; changed(); });
+  // colours
+  const used = [...new Set([...P.parts.map(p => p.mat), ...P.decals.filter(d => d.effect==="paint").map(d => d.mat)])];
+  $("#clist").innerHTML = used.map(k => `<label class="f row" style="flex-wrap:nowrap"><input type="color" data-c="${k}" value="${P.colors[k] || MATS[k].hex}"><span>${esc(MATS[k].label)}</span></label>`).join("") + (Object.keys(P.colors).length ? `<button id="cReset" style="grid-column:1/-1">Reset colours</button>` : "");
+  $$("#clist [data-c]").forEach(inp => inp.oninput = () => { P.colors[inp.dataset.c] = inp.value; buildRamps(); scheduleBuild(); draw(); save(); });
+  $("#cReset")?.addEventListener("click", () => { commit(); P.colors = {}; buildRamps(); changed(); });
+}
+function editProp(k, v){
+  commit();
+  const sp = part(sel.part), dc = P.decals.find(d => d.id === sel.decal), f = parseFloat(v);
+  if (sp){
+    if (k === "name") sp.name = v || sp.name;
+    else if (k === "kind") convertPart(sp, v);
+    else if (k === "mat") sp.mat = v;
+    else if (k === "grain") sp.grain = v;
+    else if (k === "bevel") sp.bevel = v === "1";
+    else if (k === "thick" && f > 0){ const c = (sp.z0+sp.z1)/2; sp.z0 = c - f/2; sp.z1 = c + f/2; }
+    else if (k === "zc" && !isNaN(f)){ const t = Math.abs(sp.z1-sp.z0); sp.z0 = f - t/2; sp.z1 = f + t/2; }
+    else if ((k === "x0" || k === "x1") && !isNaN(f)) sp[k] = f;
+    else if (["td","ty","tn"].includes(k)){ sp.tube ||= {d:20, cy:0, n:8}; sp.tube[{td:"d",ty:"cy",tn:"n"}[k]] = f; sp.pts = oct(sp.tube.d/2, sp.tube.cy, sp.tube.n, sp.tube.d/2, sp.tube.cz || 0); }
+  } else if (dc){
+    if (k === "effect"){ dc.effect = v; if (v === "paint") dc.mat ||= "steel_bright"; }
+    else if (k === "side") dc.side = v; else if (k === "dmat") dc.mat = v; else if (k === "dpart") dc.part = v || null;
+  }
+  changed();
+}
+// Change a part's type, keeping its position and size: a side outline becomes a block of the same
+// length, height and thickness; a section or tube becomes a side part with the same box; a section
+// becomes a round tube that fits it. Detail lost on the way can be brought back with Undo.
+function bounds3(pt){            // [x0,x1,y0,y1,z0,z1] in mm
+  const [y0,y1] = yr(pt);
+  if (pt.kind === "side"){ const xs = pt.pts.map(p => p[0]); return [Math.min(...xs), Math.max(...xs), y0, y1, Math.min(pt.z0,pt.z1), Math.max(pt.z0,pt.z1)]; }
+  const zs = pt.pts.map(p => p[0]); return [Math.min(pt.x0,pt.x1), Math.max(pt.x0,pt.x1), y0, y1, Math.min(...zs), Math.max(...zs)];
+}
+function convertPart(sp, to){
+  const cur = sp.kind === "side" ? "side" : sp.tube ? "tube" : "section";
+  if (to === cur) return;
+  const [x0,x1,y0,y1,z0,z1] = bounds3(sp), r2 = v => Math.round(v*100)/100;
+  if (to === "side"){
+    sp.kind = "side"; sp.pts = rectPts(x0,x1,y0,y1); sp.z0 = z0; sp.z1 = z1; delete sp.x0; delete sp.x1; delete sp.tube;
+    toast("Now a side part: drag its corners to reshape the outline");
+  } else if (to === "section"){
+    if (sp.kind === "side"){ sp.pts = rectPts(z0,z1,y0,y1); sp.x0 = x0; sp.x1 = x1; delete sp.z0; delete sp.z1; }
+    sp.kind = "section"; delete sp.tube;
+    toast("Now a section: shape its cross-section in Front view");
+  } else {
+    const d = r2(Math.max(4, Math.min(y1-y0, z1-z0))), cy = r2((y0+y1)/2), cz = r2((z0+z1)/2);
+    sp.kind = "section"; sp.x0 = x0; sp.x1 = x1; delete sp.z0; delete sp.z1;
+    sp.tube = {d, cy, cz, n:8}; sp.pts = oct(d/2, cy, 8, d/2, cz);
+    toast(`Now a tube, ${d} mm across: change its size on the left`);
+  }
+  sel.pt = -1;
+}
+function act(a){
+  const sp = part(sel.part);
+  if (a === "ddel"){ commit(); P.decals = P.decals.filter(d => d.id !== sel.decal); sel.decal = null; changed(); return; }
+  if (!sp) return;
+  commit();
+  const i = P.parts.indexOf(sp);
+  if (a === "del"){ P.parts.splice(i,1); P.decals = P.decals.filter(d => d.part !== sp.id); sel.part = null; }
+  else if (a === "dup" || a === "mirror"){ const c = JSON.parse(JSON.stringify(sp)); c.id = nid(); c.name = sp.name + (a === "mirror" ? " (mirror)" : " copy");
+    if (a === "mirror"){ if (c.kind === "side"){ [c.z0, c.z1] = [-sp.z1, -sp.z0]; } else c.pts = c.pts.map(([z,y]) => [-z,y]).reverse(); }
+    else if (c.kind === "side") c.pts = c.pts.map(([x,y]) => [x+10,y-10]); else { c.x0 += 10; c.x1 += 10; }
+    P.parts.splice(i+1, 0, c); sel.part = c.id; }
+  else if (a === "up" && i > 0) [P.parts[i-1], P.parts[i]] = [P.parts[i], P.parts[i-1]];
+  else if (a === "down" && i < P.parts.length-1) [P.parts[i+1], P.parts[i]] = [P.parts[i], P.parts[i+1]];
+  else if (a === "round"){ if (!sp.tube){ convertPart(sp, "tube"); } else sp.pts = oct(sp.tube.d/2, sp.tube.cy, sp.tube.n, sp.tube.d/2, sp.tube.cz || 0); }
+  changed();
+}
+function addPart(kind){
+  commit();
+  const mk = P.markers, x = Math.round((mk.Grip?.[0] ?? 300) + 150);
+  let np;
+  if (kind === "tube") np = sec("Tube", "steel", oct(9, 0), x, x + 200, {tube:{d:18, cy:0, n:8}});
+  else if (kind === "sec") np = sec("Section", "steel", [[-15,-10],[15,-10],[15,10],[9,18],[-9,18],[-15,10]], x, x + 150);
+  if (np){ P.parts.push(np); sel = {part:np.id, pt:-1, decal:null, marker:null}; if (kind === "sec") setView("front"); changed(); toast(kind === "sec" ? "Shape the cross-section here in Front view" : "Tube added: set its size on the left"); return; }
+  hist.pop(); setView("side"); setTool("draw"); toast("Click around the part's outline");
+}
+$("#addSide").onclick = () => addPart("side"); $("#addTube").onclick = () => addPart("tube"); $("#addSec").onclick = () => addPart("sec");
+$("#ppm").onchange = e => { commit(); P.ppm = +e.target.value; atlasOverride = null; changed(); };
+$("#snap").onchange = e => { P.snap = e.target.value; save(); };
+$("#pname").onchange = e => { commit(); P.name = e.target.value.trim() || "Gun"; save(); };
+$("#bUndo").onclick = undo; $("#bRedo").onclick = redoF;
+$("#bNew").onclick = () => ask("New gun", "Name for the new weapon. (Your current one stays in Undo.)", "NewGun", v => { commit(); const t = blankTemplate(); t.name = v.trim() || "NewGun"; load(t); });
+$("#tpl").onchange = e => { const v = e.target.value; e.target.value = ""; if (!v) return; commit(); load(v === "ak47" ? akTemplate() : blankTemplate()); toast("Loaded template: Undo brings your work back"); };
+$("#bRef").onclick = () => $("#fRef").click();
+$("#fRef").onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader();
+  rd.onload = () => { const im = new Image(); im.onload = () => { commit();
+      let w = im.width, h = im.height, src = rd.result;
+      if (w > 1600){ const c = document.createElement("canvas"); const k = 1600/w; c.width = 1600; c.height = Math.round(h*k); c.getContext("2d").drawImage(im,0,0,c.width,c.height); src = c.toDataURL("image/jpeg",.85); w = c.width; h = c.height; }
+      const mm = 900 / w; P.ref = {src, x:-10, y: h*mm/2 - 60, mm, op:.5};
+      const im2 = new Image(); im2.onload = () => { refImg = im2; draw(); }; im2.src = src;
+      $("#refbar").classList.add("on"); $("#refOp").value = .5; setView("side"); setTool("calib"); save(); toast("Now click two points a known distance apart"); };
+    im.src = rd.result; }; rd.readAsDataURL(f); e.target.value = ""; };
+$("#refOp").oninput = e => { if (P.ref){ P.ref.op = +e.target.value; draw(); save(); } };
+$("#refDel").onclick = () => { commit(); delete P.ref; refImg = null; $("#refbar").classList.remove("on"); setTool("select"); changed(false); };
+$("#bHelp").onclick = () => $("#help").classList.add("on"); $("#helpOk").onclick = () => $("#help").classList.remove("on");
+
+let askCb = null;
+function ask(title, hint, val, cb){ $("#askT").textContent = title; $("#askH").textContent = hint; $("#askI").value = val; askCb = cb; $("#ask").classList.add("on"); setTimeout(() => $("#askI").select(), 30); }
+$("#askOk").onclick = () => { $("#ask").classList.remove("on"); askCb?.($("#askI").value); askCb = null; };
+$("#askNo").onclick = () => { $("#ask").classList.remove("on"); askCb = null; };
+$("#askI").onkeydown = e => { if (e.key === "Enter") $("#askOk").click(); if (e.key === "Escape") $("#askNo").click(); };
+let toastT = 0; function toast(t){ const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 2600); }
+
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, select, textarea") || $(".modal.on")) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === "z"){ e.preventDefault(); e.shiftKey ? redoF() : undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === "y"){ e.preventDefault(); redoF(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === "s"){ e.preventDefault(); $("#bSave").click(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === "escape"){ drawing = tool === "draw" ? {pts:[]} : null; setTool("select"); return; }
+  if (k === "enter" && tool === "draw"){ finishDrawing(); return; }
+  if (k === "tab"){ e.preventDefault(); setView(front() ? "side" : "front"); return; }
+  const tk = {v:"select", p:"draw", d:"rect", c:"circle", m:"refmove", k:"calib"}[k];
+  if (tk){ if ((tk === "refmove" || tk === "calib") && !P.ref) return; setTool(tk); return; }
+  if (k === "f"){ fitView(); return; }
+  const sp = part(sel.part);
+  if ((k === "delete" || k === "backspace")){
+    if (sp && sel.pt >= 0 && editable(sp)){ if (sp.pts.length <= 3){ toast("A part needs at least 3 points"); return; } commit(); sp.pts.splice(sel.pt,1); sel.pt = -1; if (sp.tube) delete sp.tube; changed(); }
+    else if (sel.decal) act("ddel");
+    return;
+  }
+  const arrows = {arrowleft:[-1,0], arrowright:[1,0], arrowup:[0,1], arrowdown:[0,-1]}[k];
+  if (arrows && sp && sel.pt >= 0 && editable(sp)){ e.preventDefault(); const st = (P.snap === "texel" ? texel() : +P.snap) || 1; commit();
+    sp.pts[sel.pt] = [snapv(sp.pts[sel.pt][0] + arrows[0]*st), snapv(sp.pts[sel.pt][1] + arrows[1]*st)]; changed(); }
+});
+new ResizeObserver(() => draw()).observe(stage);
+
+// ------------------------------------------------------------ start
+(async () => {
+  await detectDesk();
+  let saved = null;
+  if (desk){ try { const r = await fetch("/api/load?key=autosave"); if (r.ok) saved = await r.json(); } catch {} }
+  if (!saved?.parts){ try { saved = JSON.parse(localStorage.getItem("trunnion.project") || localStorage.getItem("gunsmith.project")); } catch {} }
+  load(saved?.parts ? saved : akTemplate());
+  setTip();
+  requestAnimationFrame(fitView);
+})();
+}
+</script>
+</body>
+</html>
