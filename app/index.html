@@ -37,7 +37,10 @@ header h1{font-size:26px;margin:0 10px 0 0;line-height:1}
 header h1 b{color:var(--acc)}
 #pname{width:150px}
 .sp{flex:1}
-main{display:grid;grid-template-columns:270px minmax(0,1fr) 380px;min-height:0}
+main{display:grid;grid-template-columns:var(--lw,270px) 6px minmax(0,1fr) 6px var(--rw,380px);min-height:0}
+.split{cursor:col-resize;background:var(--line);position:relative;touch-action:none}
+.split::after{content:"";position:absolute;inset:0 -4px}
+.split:hover,.split.on{background:var(--acc)}
 aside{overflow:auto;padding:12px;background:var(--panel);border-right:1px solid var(--line)}
 aside.r{border-right:0;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
 h2{font-size:19px;margin:14px 0 6px;font-weight:600}h2:first-child{margin-top:0}
@@ -47,7 +50,7 @@ label.f{display:block;font-size:12px;color:var(--mute)}label.f input,label.f sel
 .hint{font-size:12px;color:var(--mute);margin:4px 0}
 footer{padding:6px 12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mute);background:var(--panel);display:flex;gap:16px}
 footer b{color:var(--ink);font-weight:600}
-@media(max-width:1000px){body{overflow:auto}.app{height:auto}main{grid-template-columns:1fr}aside{border:0}#stage{height:70vh}}
+@media(max-width:1000px){body{overflow:auto}.app{height:auto}main{grid-template-columns:1fr}aside{border:0}#stage{height:70vh}.split{display:none}}
 </style>
 <div class="app">
 <header>
@@ -79,6 +82,7 @@ footer b{color:var(--ink);font-weight:600}
   <h2>Colours</h2>
   <div id="clist" class="grid2"></div>
 </aside>
+<div class="split" id="splitL" title="Drag to resize · double-click to reset"></div>
 <style>
 .center{display:grid;grid-template-rows:auto 1fr;min-height:0}
 .tools{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center;background:var(--bg)}
@@ -109,10 +113,23 @@ footer b{color:var(--ink);font-weight:600}
   <div id="stage"><canvas id="cv"></canvas><div class="badge" id="vbadge">SIDE VIEW · right side · mm</div></div>
 </section>
 <style>
-#view3d{position:relative;height:300px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#8c98a4}
+#bench{display:flex;flex-direction:column;gap:6px}
+#bench .bbar{display:flex;align-items:center;gap:6px}
+#bench .bbar h2{margin:0;flex:1}
+#bench .bbar button{min-height:28px;padding:2px 8px;font-size:12px}
+#view3d{position:relative;height:var(--bh,300px);border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#8c98a4}
+#bgrip{height:8px;cursor:row-resize;border-radius:4px;background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 10px);touch-action:none}
+#bgrip:hover{background:var(--acc)}
+#bench.float{position:fixed;z-index:8;background:var(--panel);border:1px solid var(--mute);border-radius:10px;padding:8px;box-shadow:0 12px 40px #0007;resize:both;overflow:hidden;min-width:280px;min-height:200px}
+#bench.float .bbar{cursor:move;user-select:none}
+#bench.float #view3d,#bench.max #view3d,#bench:fullscreen #view3d{flex:1;height:auto}
+#bench.float #bgrip,#bench.max #bgrip,#bench:fullscreen #bgrip{display:none}
+#bench.max{position:fixed;inset:8px;z-index:8;background:var(--panel);border:1px solid var(--mute);border-radius:10px;padding:8px;box-shadow:0 12px 40px #0007;resize:none}
+#bench:fullscreen{background:var(--panel);padding:8px}
+#benchDock{display:none;border:1px dashed var(--line);border-radius:8px;padding:14px;color:var(--mute);font-size:13px;text-align:center}
 #view3d canvas{width:100%!important;height:100%!important;display:block}
 #view3d.px canvas{image-rendering:pixelated}
-.vt{position:absolute;right:6px;top:6px;display:flex;gap:4px}
+.vt{position:absolute;right:6px;top:6px;display:flex;gap:4px;z-index:1}
 .vt button{min-height:28px;padding:3px 8px;font-size:12px;background:rgba(20,22,25,.7);color:#eee;border-color:#555}
 .vt button.on{background:#eee;color:#111}
 #atlasBox{border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--field)}
@@ -121,10 +138,19 @@ footer b{color:var(--ink);font-weight:600}
 .check{list-style:none;padding:0;margin:6px 0;font-size:13px}
 .check li{padding:2px 0}.check li::before{content:"✓ ";color:var(--acc2);font-weight:700}.check li.bad::before{content:"✕ ";color:var(--acc)}
 </style>
+<div class="split" id="splitR" title="Drag to resize · double-click to reset"></div>
 <aside class="r">
-  <div>
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0">On the bench</h2><span class="hint">drag to orbit · wheel zoom</span></div>
-    <div id="view3d"><div class="vt"><button id="vPix" title="Show it like the game's pixel camera">Pixel</button><button id="vMk" class="on">Markers</button></div></div>
+  <div id="benchHome">
+  <div id="bench">
+    <div class="bbar"><h2>On the bench</h2>
+      <button id="bPop" title="Pop it out into a window you can drag and resize">Pop out</button>
+      <button id="bMax" title="Fill the whole app (Esc to restore)">Expand</button>
+      <button id="bFull" title="Full screen (Esc to leave)">Full screen</button></div>
+    <div id="view3d"><div class="vt"><button id="vPix" title="Show it like the game's pixel camera">Pixel</button><button id="vMk" class="on">Markers</button><button id="vFrame" title="Re-centre the gun">Re-centre</button></div></div>
+    <div id="bgrip" title="Drag to make the view taller or shorter"></div>
+    <span class="hint">drag to orbit · right-drag to pan · wheel to zoom</span>
+  </div>
+  <div id="benchDock">The bench is popped out. <button id="bDock2">Put it back</button></div>
   </div>
   <div class="stat"><span>Length <b id="sLen">–</b></span><span>Triangles <b id="sTri">–</b></span><span>Texture <b id="sTex">–</b></span></div>
   <div id="atlasBox">
@@ -463,7 +489,8 @@ scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x55504a, 1.4));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-1, 2, 1.2); scene.add(sun);
 const grid = new THREE.GridHelper(2, 20, 0x5f6a75, 0x7a8590); grid.position.y = -.3; scene.add(grid);
 const atlasCv = document.createElement("canvas");
-const tex = new THREE.CanvasTexture(atlasCv); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace;
+function makeTex(){ const t = new THREE.CanvasTexture(atlasCv); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; return t; }
+let tex = makeTex(), texW = 0, texH = 0;
 const mat3 = new THREE.MeshStandardMaterial({map:tex, roughness:.9, metalness:0});
 const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat3); scene.add(mesh);
 const mkGroup = new THREE.Group(); scene.add(mkGroup);
@@ -484,6 +511,9 @@ function rebuild(){
   if (atlasOverride && atlasOverride.width === b.W && atlasOverride.height === b.H){ ctx.drawImage(atlasOverride, 0, 0); note = "your painting"; }
   else { ctx.putImageData(b.img, 0, 0); if (atlasOverride){ note = "shape changed: back to generated"; atlasOverride = null; } }
   $("#atlasNote").textContent = note; $("#bAtlasClr").hidden = !atlasOverride;
+  // GPU textures keep the size they were first uploaded at: a resized atlas needs a brand-new texture,
+  // or the old one gets partly overwritten and the UVs land on the wrong texels
+  if (b.W !== texW || b.H !== texH){ tex.dispose(); tex = makeTex(); mat3.map = tex; mat3.needsUpdate = true; texW = b.W; texH = b.H; }
   tex.needsUpdate = true;
   const a = $("#atlas"); a.width = b.W; a.height = b.H; a.getContext("2d").drawImage(atlasCv, 0, 0);
   const geo = new THREE.BufferGeometry();
@@ -953,6 +983,7 @@ document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && k === "y"){ e.preventDefault(); redoF(); return; }
   if ((e.ctrlKey || e.metaKey) && k === "s"){ e.preventDefault(); $("#bSave").click(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === "escape" && benchMode === "max"){ setBenchMode(ui.bench || "dock"); return; }
   if (k === "escape"){ drawing = tool === "draw" ? {pts:[]} : null; setTool("select"); return; }
   if (k === "enter" && tool === "draw"){ finishDrawing(); return; }
   if (k === "tab"){ e.preventDefault(); setView(front() ? "side" : "front"); return; }
@@ -970,6 +1001,75 @@ document.addEventListener("keydown", e => {
     sp.pts[sel.pt] = [snapv(sp.pts[sel.pt][0] + arrows[0]*st), snapv(sp.pts[sel.pt][1] + arrows[1]*st)]; changed(); }
 });
 new ResizeObserver(() => draw()).observe(stage);
+
+// ------------------------------------------------------------ layout: sidebars, bench window
+const ui = (() => { try { return JSON.parse(localStorage.getItem("trunnion.ui")) || {}; } catch { return {}; } })();
+const saveUI = () => { try { localStorage.setItem("trunnion.ui", JSON.stringify(ui)); } catch {} };
+const rootS = document.documentElement.style;
+function applyUI(){
+  if (ui.lw) rootS.setProperty("--lw", ui.lw + "px"); else rootS.removeProperty("--lw");
+  if (ui.rw) rootS.setProperty("--rw", ui.rw + "px"); else rootS.removeProperty("--rw");
+  if (ui.bh) rootS.setProperty("--bh", ui.bh + "px"); else rootS.removeProperty("--bh");
+}
+applyUI();
+function dragger(el, onMove, onEnd){
+  el.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.target.closest("button")) return; e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add("on");
+    const sx = e.clientX, sy = e.clientY, mv = ev => onMove(ev.clientX - sx, ev.clientY - sy, ev, sx, sy);
+    const up = () => { el.classList.remove("on"); el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); onEnd?.(); saveUI(); };
+    el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+  });
+}
+const clampW = (v, other) => Math.max(200, Math.min(v, innerWidth - other - 340));
+{ let start; const L = $("#splitL"), R = $("#splitR");
+  L.addEventListener("pointerdown", () => start = $("main > aside").offsetWidth);
+  dragger(L, dx => { ui.lw = clampW(start + dx, ui.rw || 380); applyUI(); });
+  R.addEventListener("pointerdown", () => start = $("aside.r").offsetWidth);
+  dragger(R, dx => { ui.rw = clampW(start - dx, ui.lw || 270); applyUI(); });
+  L.ondblclick = () => { delete ui.lw; applyUI(); saveUI(); };
+  R.ondblclick = () => { delete ui.rw; applyUI(); saveUI(); };
+  let bh0; const G = $("#bgrip");
+  G.addEventListener("pointerdown", () => bh0 = v3.offsetHeight);
+  dragger(G, (dx, dy) => { ui.bh = Math.max(160, Math.min(innerHeight - 200, bh0 + dy)); applyUI(); });
+  G.ondblclick = () => { delete ui.bh; applyUI(); saveUI(); };
+}
+const bench = $("#bench");
+function setBenchMode(m){             // "dock" | "float" | "max"
+  bench.classList.toggle("float", m === "float"); bench.classList.toggle("max", m === "max");
+  $("#benchDock").style.display = m === "float" ? "block" : "none";
+  if (m === "float"){
+    const f = ui.float || {x: innerWidth - 700, y: 120, w: 620, h: 440};
+    f.x = Math.max(0, Math.min(f.x, innerWidth - 200)); f.y = Math.max(0, Math.min(f.y, innerHeight - 120));
+    Object.assign(bench.style, {left: f.x + "px", top: f.y + "px", width: f.w + "px", height: f.h + "px"});
+    if (bench.parentElement !== document.body) document.body.append(bench);
+  } else {
+    Object.assign(bench.style, {left:"", top:"", width:"", height:""});
+    if (bench.parentElement !== $("#benchHome")) $("#benchHome").prepend(bench);
+  }
+  $("#bPop").textContent = m === "float" ? "Dock" : "Pop out";
+  $("#bMax").textContent = m === "max" ? "Restore" : "Expand";
+  benchMode = m; if (m !== "max") ui.bench = m; saveUI();
+  requestAnimationFrame(() => { size3(); draw(); });
+}
+let benchMode = "dock";
+$("#bPop").onclick = () => setBenchMode(benchMode === "float" ? "dock" : "float");
+$("#bDock2").onclick = () => setBenchMode("dock");
+$("#bMax").onclick = () => setBenchMode(benchMode === "max" ? (ui.bench || "dock") : "max");
+$("#bFull").onclick = async () => {
+  try { if (document.fullscreenElement) await document.exitFullscreen(); else await bench.requestFullscreen(); }
+  catch { setBenchMode("max"); toast("Full screen isn't allowed here: expanded instead"); }
+};
+document.addEventListener("fullscreenchange", () => { $("#bFull").textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; requestAnimationFrame(size3); });
+$("#vFrame").onclick = frame3;
+// drag the floating window by its title bar
+{ const bar = bench.querySelector(".bbar"); let o;
+  bar.addEventListener("pointerdown", e => { if (benchMode !== "float" || e.target.closest("button")) return; o = {x: bench.offsetLeft, y: bench.offsetTop}; });
+  dragger(bar, (dx, dy) => { if (benchMode !== "float" || !o) return; bench.style.left = Math.max(-bench.offsetWidth + 120, Math.min(innerWidth - 120, o.x + dx)) + "px"; bench.style.top = Math.max(0, Math.min(innerHeight - 40, o.y + dy)) + "px"; },
+    () => { if (benchMode === "float" && o) ui.float = {x: bench.offsetLeft, y: bench.offsetTop, w: bench.offsetWidth, h: bench.offsetHeight}; o = null; });
+  new ResizeObserver(() => { if (benchMode === "float"){ ui.float = {x: bench.offsetLeft, y: bench.offsetTop, w: bench.offsetWidth, h: bench.offsetHeight}; saveUI(); } }).observe(bench);
+}
+if (ui.bench === "float") setBenchMode("float");
+addEventListener("resize", () => { size3(); draw(); });
 
 // ------------------------------------------------------------ start
 (async () => {
